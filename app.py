@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets"
 EXAMPLES = ASSETS / "ornekler"
 CROP = 0.8  # çerçeve: fotoğrafın ortasındaki karenin kenarı / kısa kenar. Bkz. outputs/cv3_mobilenetv2.json
-MODEL_FILES = ("mobilenetv2_v3.keras", "mobilenetv2_final.keras", "mobilenetv2_atik.keras")
+MODEL_FILES = ("mobilenetv2_v4.keras", "mobilenetv2_v3.keras", "mobilenetv2_final.keras", "mobilenetv2_atik.keras")
 
 BIN_INFO = {  # kutuya ne atılır (Sıfır Atık Yönetmeliği, 2019)
     "plastik": ("🧴", "Pet şişe, deterjan şişesi, temiz poşet ve ambalaj.", "Şişeyi boşaltıp ezin, kapağını ayrı atın."),
@@ -371,8 +371,8 @@ st.markdown(f"""
 olc = card.get("olcumler", {})
 st.markdown(f"""<div class="stats">
 <div class="stat"><b>5</b><span>atık sınıfı ve Sıfır Atık kutusu</span></div>
-<div class="stat"><b>523</b><span>kampüste ve evde çekilen özgün fotoğraf</span></div>
-<div class="stat"><b>3.047</b><span>etiketli eğitim görüntüsü</span></div>
+<div class="stat"><b>549</b><span>kampüste ve evde çekilen özgün fotoğraf</span></div>
+<div class="stat"><b>3.073</b><span>etiketli eğitim görüntüsü</span></div>
 <div class="stat"><b>{olc.get('CPU tahmin süresi', '~0,1 sn')}</b><span>bilgisayar işlemcisinde tahmin süresi</span></div>
 </div>""", unsafe_allow_html=True)
 
@@ -511,7 +511,7 @@ kv = "".join(f'<div class="kv"><span>{k}</span><b>{v}</b></div>' for k, v in olc
 st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">Proje</div>
 <div class="ttl">Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması</div>
 <div class="about"><div class="card"><h4>Nasıl geliştirildi?</h4><ul>
-<li><b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 523 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.</li>
+<li><b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.</li>
 <li><b>Model:</b> ImageNet ile önceden eğitilmiş MobileNetV2, iki aşamalı transfer öğrenmeyle 5 sınıfa uyarlandı. ResNet50 ve EfficientNetB0 ile karşılaştırıldı.</li>
 <li><b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.</li>
 <li><b>Gizlilik:</b> Giriş gerekmez, fotoğraflar sunucuda saklanmaz.</li></ul></div>
