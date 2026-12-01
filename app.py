@@ -42,11 +42,28 @@ BIN_INFO = {  # kutuya ne atılır (Sıfır Atık Yönetmeliği, 2019)
     "kagit_karton": ("📦", "Gazete, defter, karton kutu, temiz kâğıt.", "Kartonu katlayıp yassılaştırın; ıslak kâğıt atmayın."),
     "cam": ("🍾", "Cam şişe ve kavanoz.", "Kapağını çıkarın; kırık bardak ve ayna atılmaz."),
     "metal": ("🥫", "İçecek kutusu, konserve, metal kapak, alüminyum folyo.", "İçini boşaltıp mümkünse ezin."),
-    "diger": ("🗑️", "Kirli, yağlı veya karma malzemeli atıklar: kullanılmış peçete, plastik kaplı karton bardak, "
-                   "metalize cips paketi, sigara paketi (karton + folyo + jelatin) ve izmarit.",
-              "Bu atıklar geri dönüştürülemez; çöp kutusuna atın."),
+    "diger": ("🗑️", "Kirli, yağlı veya ayrılamayan karma malzemeli atıklar: kullanılmış peçete, plastik kaplı "
+                   "karton bardak, metalize cips paketi, izmarit.",
+              "Birden çok malzemeden oluşan atığı önce parçalarına ayırın (aşağıdaki rehber); ayrılamayanı çöpe atın."),
 }
+
+# Çok parçalı atıklar: parçalar ayrı kutulara (Çevre Mühendisliği görüşü, 1 Aralık 2026)
+PARCALAR = [
+    ("🚬", "Sigara paketi", [("Jelatin (dış ambalaj)", "plastik"), ("Karton kutu", "kagit_karton")]),
+    ("🧂", "Tuzluk, kavanoz", [("Metal kapak", "metal"), ("Cam gövde", "cam")]),
+]
+PARCA_GORUNSUN = {"diger", "cam", "kagit_karton", "metal"}  # bu sonuçlarda ayrıştırma rehberi gösterilir
 ICON_BG = {"plastik": "#1a1a1a", "metal": "#1a1a1a"}  # açık renkli kutularda koyu yazı
+
+
+def parca_html():
+    out = ""
+    for ic, ad, parcalar in PARCALAR:
+        satir = "".join(
+            f'<span class="pc" style="border-color:{C.BIN_COLORS[c][1]}"><i style="background:{C.BIN_COLORS[c][1]}"></i>'
+            f'{p} → <b>{C.BIN_COLORS[c][0]}</b></span>' for p, c in parcalar)
+        out += f'<div class="prt"><div class="pa">{ic} {ad}</div><div class="pl">{satir}</div></div>'
+    return out
 
 st.set_page_config(page_title=f"{APP_NAME} – Atığım hangi kutuya?", page_icon="♻️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -199,6 +216,14 @@ a,a:hover,.nav a,.hero a,.btn{{text-decoration:none!important}}
 @media(max-width:820px){{.about{{grid-template-columns:1fr}}}}
 .sess{{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}}
 .pill{{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:14px;background:#fff;border:1px solid var(--line)}}
+.prts{{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px 18px;margin-top:14px}}
+.prts h5{{font:600 16px Outfit,system-ui,sans-serif;margin:0 0 4px}}
+.prts .sub{{color:var(--mute);font-size:13.5px;margin-bottom:8px}}
+.prt{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}}
+.prt .pa{{font-weight:600;min-width:150px}}
+.pl{{display:flex;gap:8px;flex-wrap:wrap}}
+.pc{{display:inline-flex;align-items:center;gap:6px;border:1.5px solid;border-radius:999px;padding:4px 10px;font-size:14px}}
+.pc i{{width:10px;height:10px;border-radius:50%;display:inline-block}}
 .foot{{margin-top:56px;border-radius:26px;padding:28px;background:var(--g1);color:#d9efe0;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}}
 .foot b{{color:#fff;font:700 20px Outfit,system-ui,sans-serif}}
 @keyframes up{{from{{opacity:0;transform:translateY(18px)}}to{{opacity:1;transform:none}}}}
@@ -466,6 +491,9 @@ with keyed_container("dene"):
             left.markdown(f'<div class="warn">🤔 <b>Model emin değil (%{conf:.0f}).</b> İkinci olasılık: '
                           f'<b>{C.CLASS_LABELS_TR[C.CLASSES[second]]}</b> (%{100 * prob[second]:.0f}). Atığı tek başına, '
                           f'flaşsız, iyi ışıkta ve çerçevenin ortasında tekrar çekin.</div>', unsafe_allow_html=True)
+        if cls in PARCA_GORUNSUN:
+            left.markdown('<div class="prts"><h5>🔧 Atığın birden çok parçası var mı?</h5><div class="sub">Önce parçalarına '
+                          'ayırın, her parçayı kendi kutusuna atın.</div>' + parca_html() + '</div>', unsafe_allow_html=True)
         left.markdown("<h4 style='margin:22px 0 6px;font-family:Outfit,system-ui,sans-serif'>Tüm sınıfların olasılığı</h4>" + bars(prob),
                       unsafe_allow_html=True)
         img_full(right, with_frame(img), caption="Model yalnızca çerçevenin içine bakar")
@@ -504,7 +532,10 @@ for c in C.CLASSES:
 st.markdown(f"""<div class="sec" id="kutular"><div class="eyebrow">Kutu rehberi</div>
 <div class="ttl">Hangi kutuya <b>ne atılır?</b></div>
 <p class="lead">Renkler, Sıfır Atık Yönetmeliği’ndeki (Resmî Gazete, 12.07.2019) biriktirme ekipmanı renkleridir.</p>
-<div class="bins">{bins}</div></div>""", unsafe_allow_html=True)
+<div class="bins">{bins}</div>
+<div class="prts" style="margin-top:18px"><h5>🔧 Parçalarına ayır</h5><div class="sub">Birden çok malzemeden oluşan atıkları
+bütün hâlde atmayın; parçalarına ayırıp her parçayı kendi kutusuna atın. (Çevre mühendisi görüşü)</div>{parca_html()}</div></div>""",
+            unsafe_allow_html=True)
 
 # ---------------- proje ----------------
 kv = "".join(f'<div class="kv"><span>{k}</span><b>{v}</b></div>' for k, v in olc.items())
