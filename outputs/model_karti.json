@@ -1,0 +1,10 @@
+{
+ "ad": "MobileNetV2 v3 (transfer öğrenme + çerçeve)",
+ "olcumler": {
+  "Özgün fotoğraflar, çapraz doğrulama": "%53,7 (27/46 atık)",
+  "Yalnızca kampüs fotoğrafları": "%59,4",
+  "TrashNet test kümesi": "%83,2",
+  "CPU tahmin süresi": "145 ms"
+ },
+ "not": "Eğitim: TrashNet + sentetik zemin + 523 özgün fotoğraf. Çapraz doğrulamada test atıkları eğitimde hiç görülmedi."
+}
