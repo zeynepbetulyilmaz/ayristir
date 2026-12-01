@@ -514,7 +514,7 @@ st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">Proje</div>
 <li><b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.</li>
 <li><b>Model:</b> ImageNet ile önceden eğitilmiş MobileNetV2, iki aşamalı transfer öğrenmeyle 5 sınıfa uyarlandı. ResNet50 ve EfficientNetB0 ile karşılaştırıldı.</li>
 <li><b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.</li>
-<li><b>Gizlilik:</b> Giriş gerekmez, fotoğraflar sunucuda saklanmaz.</li></ul></div>
+<li><b>Gizlilik:</b> Giriş gerekmez, fotoğraflar sunucuda saklanmaz.</li><li><b>Sınırlılık:</b> Model gerçek kampüs fotoğraflarında yaklaşık 10 atıktan 6’sını doğru tanıyor; en çok “diğer” (peçete, karton bardak) ve şeffaf poşetlerde zorlanıyor. Emin olmadığında ikinci olasılığı gösterir; kararsız kaldığınızda kutunun üzerindeki işaretlere bakın.</li></ul></div>
 <div class="card"><h4>🧠 {card.get('ad', 'MobileNetV2')}</h4>{kv}
 <p style="color:var(--mute);font-size:13px;margin:10px 0 0">{card.get('not', '')}</p></div></div></div>
 <div class="foot"><div><b>♻️ {APP_NAME}</b><br>{APP_TAGLINE}</div>
