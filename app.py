@@ -1,0 +1,522 @@
+"""Ayrıştır – yapay zekâ ile atık sınıflandırma ve geri dönüşüm yönlendirme (Streamlit web uygulaması).
+
+Çalıştırma:  baslat.bat  (veya  python -m streamlit run app.py --server.address 0.0.0.0)
+Telefondan:  "Dene" bölümündeki "Telefondan aç" sekmesindeki QR kodu okutun (aynı Wi-Fi).
+
+Akış: fotoğraf -> EXIF yönü düzeltilir -> ortadan kare kırpılır (çerçeve) -> 224x224
+      -> MobileNetV2 -> 5 sınıf olasılığı -> Sıfır Atık kutu rengi.
+"""
+import base64
+import io
+import json
+import os
+import socket
+import time
+from pathlib import Path
+
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+import numpy as np  # noqa: E402
+import streamlit as st  # noqa: E402
+import tensorflow as tf  # noqa: E402
+from PIL import Image, ImageDraw, ImageOps  # noqa: E402
+
+try:  # Samsung/iPhone kameraları HEIC kaydedebilir
+    import pillow_heif  # noqa: E402
+
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
+
+import config as C  # noqa: E402
+
+APP_NAME = "Ayrıştır"
+APP_TAGLINE = "Yapay zekâ ile atığını tanı, doğru kutuya at."
+ROOT = Path(__file__).resolve().parent
+ASSETS = ROOT / "assets"
+EXAMPLES = ASSETS / "ornekler"
+CROP = 0.8  # çerçeve: fotoğrafın ortasındaki karenin kenarı / kısa kenar. Bkz. outputs/cv3_mobilenetv2.json
+MODEL_FILES = ("mobilenetv2_v3.keras", "mobilenetv2_final.keras", "mobilenetv2_atik.keras")
+
+BIN_INFO = {  # kutuya ne atılır (Sıfır Atık Yönetmeliği, 2019)
+    "plastik": ("🧴", "Pet şişe, deterjan şişesi, temiz poşet ve ambalaj.", "Şişeyi boşaltıp ezin, kapağını ayrı atın."),
+    "kagit_karton": ("📦", "Gazete, defter, karton kutu, temiz kâğıt.", "Kartonu katlayıp yassılaştırın; ıslak kâğıt atmayın."),
+    "cam": ("🍾", "Cam şişe ve kavanoz.", "Kapağını çıkarın; kırık bardak ve ayna atılmaz."),
+    "metal": ("🥫", "İçecek kutusu, konserve, metal kapak, alüminyum folyo.", "İçini boşaltıp mümkünse ezin."),
+    "diger": ("🗑️", "Kirli, yağlı veya karma malzemeli atıklar: kullanılmış peçete, plastik kaplı karton bardak, "
+                   "metalize cips paketi, sigara paketi (karton + folyo + jelatin) ve izmarit.",
+              "Bu atıklar geri dönüştürülemez; çöp kutusuna atın."),
+}
+ICON_BG = {"plastik": "#1a1a1a", "metal": "#1a1a1a"}  # açık renkli kutularda koyu yazı
+
+st.set_page_config(page_title=f"{APP_NAME} – Atığım hangi kutuya?", page_icon="♻️", layout="wide",
+                   initial_sidebar_state="collapsed")
+
+
+def b64(path):
+    return base64.b64encode(Path(path).read_bytes()).decode() if Path(path).exists() else ""
+
+
+def thumb_b64(path, size=360):
+    try:
+        im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        w, h = im.size
+        s = min(w, h) * 0.8
+        im = im.crop(((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2)).resize((size, size))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return ""
+
+
+HERO_CARDS = [("1_pet_sise", "plastik"), ("2_cay_kutusu", "kagit_karton"), ("4_salca_tenekesi", "metal")]
+
+st.markdown(f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap');
+:root{{--g1:#0e5a3a;--g2:#2e8b3e;--g3:#7cc242;--ink:#14201a;--mute:#5b6b62;--line:#e3e8e4;--soft:#f3f7f2}}
+html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{background:#fff!important;color:var(--ink)}}
+header[data-testid="stHeader"],[data-testid="stSidebarCollapsedControl"],[data-testid="stToolbar"]{{display:none!important}}
+.block-container{{padding:0 1.2rem 2rem!important;max-width:1180px!important}}
+h1,h2,h3,.ttl{{font-family:Outfit,system-ui,sans-serif!important;letter-spacing:-.01em}}
+a,a:hover,.nav a,.hero a,.btn{{text-decoration:none!important}}
+/* menü */
+.nav{{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 4px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}}
+.logo{{display:flex;align-items:center;gap:10px;font:800 24px Outfit,system-ui,sans-serif;color:var(--g1)!important}}
+.logo .mk{{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:20px;
+  background:linear-gradient(135deg,var(--g2),var(--g3));box-shadow:0 6px 16px rgba(46,139,62,.35)}}
+.links{{display:flex;gap:6px;flex-wrap:wrap}}
+.links a{{color:var(--ink)!important;font-weight:500;padding:8px 14px;border-radius:999px;font-size:15px}}
+.links a:hover{{background:var(--soft)}}
+.links a.cta{{background:var(--g2);color:#fff!important}}
+.links a.cta:hover{{background:var(--g1)}}
+@media(max-width:720px){{.links a:not(.cta){{display:none}}}}
+/* giriş */
+.hero{{position:relative;border-radius:28px;overflow:hidden;margin:18px 0 0;min-height:470px;display:grid;
+  grid-template-columns:1.15fr 1fr;align-items:center;
+  background:radial-gradient(circle at 85% 20%,rgba(124,194,66,.35),transparent 45%),linear-gradient(120deg,#0b3d28,#0e5a3a 55%,#2e8b3e)}}
+.hero .vis{{position:relative;height:500px}}
+.fc{{position:absolute;width:190px;background:#fff;border-radius:20px;padding:8px 8px 12px;box-shadow:0 20px 40px rgba(0,0,0,.3);
+  animation:float 6s ease-in-out infinite}}
+.fc img{{width:100%;border-radius:14px;display:block}}
+.fc .tg{{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 4px 0;font-weight:700;font-size:14px;color:#14201a}}
+.fc .tg i{{font-style:normal;font-size:12px;padding:3px 8px;border-radius:999px}}
+.fc:nth-child(1){{left:2%;top:30px;transform:rotate(-6deg)}}
+.fc:nth-child(2){{left:48%;top:0;transform:rotate(3deg);animation-delay:-2s;z-index:2}}
+.fc:nth-child(3){{left:24%;top:250px;transform:rotate(-2deg);animation-delay:-4s;z-index:3}}
+@keyframes float{{0%,100%{{translate:0 0}}50%{{translate:0 -12px}}}}
+@media(max-width:820px){{.hero{{grid-template-columns:1fr}}.hero .vis{{display:none}}}}
+.hero .in{{padding:56px clamp(24px,5vw,64px);max-width:640px;color:#fff;animation:up .8s ease both}}
+.hero .kick{{display:inline-block;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  background:rgba(124,194,66,.22);border:1px solid rgba(124,194,66,.5);padding:6px 12px;border-radius:999px;margin-bottom:18px}}
+.hero h1{{font-size:clamp(36px,5vw,60px)!important;line-height:1.02!important;color:#fff!important;margin:0 0 16px!important;padding:0!important;font-weight:800!important}}
+.hero h1 .hl{{color:var(--g3)}}
+.hero p{{font-size:18px;opacity:.92;margin:0 0 26px;line-height:1.5}}
+.btn{{display:inline-flex;align-items:center;gap:8px;padding:14px 24px;border-radius:999px;font-weight:600;font-size:16px;
+  transition:transform .15s,box-shadow .15s}}
+.btn:hover{{transform:translateY(-2px)}}
+.btn.p{{background:var(--g3);color:#0b2a1a!important;box-shadow:0 10px 24px rgba(124,194,66,.4)}}
+.btn.s{{color:#fff!important;border:1px solid rgba(255,255,255,.5);margin-left:8px}}
+.chips{{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}}
+.chips span{{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:17px}}
+/* rakam şeridi */
+.stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:-34px 28px 0;position:relative;z-index:2}}
+.stat{{background:#fff;border-radius:18px;padding:18px 20px;box-shadow:0 12px 30px rgba(14,90,58,.12);border:1px solid var(--line)}}
+.stat b{{display:block;font:700 28px Outfit,system-ui,sans-serif;color:var(--g1)}}
+.stat span{{color:var(--mute);font-size:14px}}
+@media(max-width:820px){{.stats{{grid-template-columns:repeat(2,1fr);margin:14px 0 0}}}}
+/* bölümler */
+.sec{{padding:64px 0 8px}}
+.eyebrow{{color:var(--g2);font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase}}
+.ttl{{font-size:clamp(28px,3.4vw,40px);font-weight:700;margin:6px 0 10px;color:var(--ink)}}
+.ttl b{{color:var(--g2)}}
+.lead{{color:var(--mute);font-size:17px;max-width:680px;margin:0 0 26px}}
+.steps{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}}
+.step{{background:var(--soft);border-radius:22px;padding:24px;border:1px solid var(--line);transition:transform .2s,box-shadow .2s}}
+.step:hover{{transform:translateY(-4px);box-shadow:0 14px 30px rgba(14,90,58,.12)}}
+.step .n{{width:46px;height:46px;border-radius:14px;background:#fff;display:grid;place-items:center;font-size:22px;margin-bottom:14px;
+  box-shadow:0 4px 12px rgba(0,0,0,.06)}}
+.step h4{{font:600 19px Outfit,system-ui,sans-serif;margin:0 0 6px}}
+.step p{{color:var(--mute);margin:0;font-size:15px}}
+@media(max-width:820px){{.steps{{grid-template-columns:1fr}}}}
+/* deneme alanı */
+.st-key-dene{{background:linear-gradient(180deg,#f3f7f2,#fff);border:1px solid var(--line);border-radius:28px;padding:26px 26px 18px}}
+.stTabs [data-baseweb="tab"] p{{font-size:16px;font-weight:600}}
+.stTabs [aria-selected="true"] p{{color:var(--g2)!important}}
+.stTabs [data-baseweb="tab-highlight"]{{background:var(--g2)!important;height:3px}}
+.st-key-dene [data-testid="stImage"] img{{max-height:560px;object-fit:contain;border-radius:20px}}
+[data-testid="stFileUploaderDropzone"]{{background:#fff;border:2px dashed #b9d7bd;border-radius:20px;padding:28px}}
+.stButton>button{{border-radius:999px;border:1px solid var(--line);font-weight:600}}
+.stButton>button:hover{{border-color:var(--g2);color:var(--g2)}}
+.st-key-galeri [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:.6rem!important}}
+.st-key-galeri [data-testid="stColumn"]{{min-width:calc(16.6% - .6rem)!important;flex:1 1 calc(16.6% - .6rem)!important}}
+@media(max-width:820px){{.st-key-galeri [data-testid="stColumn"]{{min-width:calc(33% - .6rem)!important;flex:1 1 calc(33% - .6rem)!important}}}}
+.st-key-galeri .stButton>button{{font-size:13px;padding:4px 8px;min-height:34px}}
+.st-key-galeri img{{border-radius:16px;transition:transform .2s}}
+.st-key-galeri img:hover{{transform:scale(1.03)}}
+/* sonuç */
+.res{{border-radius:26px;padding:26px;color:#fff;position:relative;overflow:hidden;animation:pop .5s cubic-bezier(.2,.9,.3,1.2) both}}
+.res:after{{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.12)}}
+.res .top{{display:flex;align-items:center;gap:18px}}
+.res .ic{{font-size:54px;line-height:1;animation:bob 2.4s ease-in-out infinite}}
+.res .t{{font-size:14px;opacity:.85}}
+.res .c{{font:800 40px/1.05 Outfit,system-ui,sans-serif}}
+.res .k{{display:inline-block;margin-top:14px;font-weight:700;font-size:18px;padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.22)}}
+.res .tip{{margin-top:14px;font-size:15px;opacity:.95}}
+.ring{{display:flex;gap:14px;margin-top:14px}}
+.ring>div{{flex:1;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;align-items:center;gap:12px}}
+.ring svg{{flex:none}}
+.ring .arc{{animation:arc 1s ease-out both}}
+.ring b{{font:700 22px Outfit,system-ui,sans-serif;display:block}}
+.ring span{{color:var(--mute);font-size:13px}}
+.bar{{margin:8px 0 12px}}
+@media(max-width:560px){{.res .c{{font-size:30px}}.res .ic{{font-size:42px}}.ring{{flex-direction:column}}.hero .kick{{font-size:11px}}}}
+.bar .l{{display:flex;justify-content:space-between;font-size:15px;margin-bottom:4px}}
+.bar .tr{{height:12px;border-radius:999px;background:#eef2ef;overflow:hidden}}
+.bar .fi{{height:100%;border-radius:999px;animation:grow 1s ease-out both}}
+.warn{{border-radius:16px;padding:14px 16px;background:#fff8e1;border:1px solid #f2d27a;margin-top:12px;font-size:15px}}
+.frame img{{border-radius:20px}}
+/* kutular */
+.bins{{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}}
+.bin{{border-radius:22px;padding:22px 18px;min-height:230px;position:relative;overflow:hidden;transition:transform .25s,box-shadow .25s}}
+.bin:hover{{transform:translateY(-6px) rotate(-.5deg);box-shadow:0 18px 34px rgba(0,0,0,.16)}}
+.bin .e{{font-size:40px}}
+.bin h4{{font:700 21px Outfit,system-ui,sans-serif;margin:10px 0 2px}}
+.bin .bn{{font-size:13px;font-weight:600;opacity:.85;margin-bottom:10px}}
+.bin p{{font-size:14px;margin:0 0 8px;line-height:1.45}}
+.bin .tp{{font-size:13px;opacity:.85}}
+@media(max-width:980px){{.bins{{grid-template-columns:repeat(2,1fr)}}}}
+@media(max-width:560px){{.bins{{grid-template-columns:1fr}}}}
+/* proje */
+.about{{display:grid;grid-template-columns:1.2fr 1fr;gap:22px}}
+.card{{background:var(--soft);border:1px solid var(--line);border-radius:22px;padding:24px}}
+.card h4{{font:600 19px Outfit,system-ui,sans-serif;margin:0 0 10px}}
+.card li{{margin:6px 0;color:var(--ink)}}
+.kv{{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}}
+.kv:last-child{{border:0}}
+.kv b{{color:var(--g1);text-align:right}}
+@media(max-width:820px){{.about{{grid-template-columns:1fr}}}}
+.sess{{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}}
+.pill{{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:14px;background:#fff;border:1px solid var(--line)}}
+.foot{{margin-top:56px;border-radius:26px;padding:28px;background:var(--g1);color:#d9efe0;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}}
+.foot b{{color:#fff;font:700 20px Outfit,system-ui,sans-serif}}
+@keyframes up{{from{{opacity:0;transform:translateY(18px)}}to{{opacity:1;transform:none}}}}
+@keyframes pop{{from{{opacity:0;transform:scale(.92)}}to{{opacity:1;transform:none}}}}
+@keyframes grow{{from{{width:0}}}}
+@keyframes arc{{from{{stroke-dasharray:0 100}}}}
+@keyframes bob{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-6px)}}}}
+@media(prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
+</style>
+""", unsafe_allow_html=True)
+
+
+def img_full(target, img, caption=None):
+    try:
+        target.image(img, caption=caption, width="stretch")
+    except Exception:  # eski Streamlit sürümleri
+        target.image(img, caption=caption, use_container_width=True)
+
+
+def keyed_container(key):
+    try:
+        return st.container(key=key)
+    except TypeError:  # eski Streamlit
+        return st.container()
+
+
+@st.cache_resource
+def load_model():
+    """Modeli bir kez yükler, tf.function ile derler ve ısındırır.
+    Derlenmiş grafik, her tahminde Python üzerinden katman katman (eager) çalışmaktan çok daha hızlıdır."""
+    for name in MODEL_FILES:
+        if (C.MODEL_DIR / name).exists():
+            m = tf.keras.models.load_model(C.MODEL_DIR / name)
+
+            @tf.function(input_signature=[tf.TensorSpec([None, C.IMG_SIZE, C.IMG_SIZE, 3], tf.float32)])
+            def infer(x):
+                return m(x, training=False)
+
+            warm = np.zeros((1, C.IMG_SIZE, C.IMG_SIZE, 3), np.float32)
+            for _ in range(3):  # ilk çağrılar grafiği kurar; kullanıcı beklemesin
+                infer(warm)
+            return infer, name
+    raise FileNotFoundError("models/ klasöründe model bulunamadı")
+
+
+@st.cache_resource
+def model_card():
+    p = C.OUT_DIR / "model_karti.json"
+    return json.load(open(p, encoding="utf-8")) if p.exists() else {}
+
+
+def frame_box(img, f=CROP):
+    w, h = img.size
+    s = min(w, h) * f
+    l, t = (w - s) / 2, (h - s) / 2
+    return (l, t, l + s, t + s)
+
+
+def predict(model, img):
+    crop = img.crop(frame_box(img)).resize((C.IMG_SIZE, C.IMG_SIZE))
+    x = np.asarray(crop, dtype=np.float32)[None]
+    t = time.perf_counter()
+    prob = model(tf.constant(x)).numpy()[0]
+    return prob, time.perf_counter() - t
+
+
+def with_frame(img):
+    """Modelin baktığı bölgeyi gösteren çerçeve; dışı karartılır."""
+    im = img.copy()
+    im.thumbnail((900, 900))
+    box = frame_box(im)
+    shade = Image.new("L", im.size, 150)
+    ImageDraw.Draw(shade).rectangle(box, fill=0)
+    im = Image.composite(Image.new("RGB", im.size, (0, 0, 0)), im, shade)
+    d = ImageDraw.Draw(im)
+    lw = max(3, im.width // 150)
+    d.rectangle(box, outline=(255, 255, 255), width=lw)
+    L = int((box[2] - box[0]) * 0.12)  # köşe işaretleri
+    for (x, y, dx, dy) in [(box[0], box[1], 1, 1), (box[2], box[1], -1, 1), (box[0], box[3], 1, -1), (box[2], box[3], -1, -1)]:
+        d.line([(x, y), (x + dx * L, y)], fill=(124, 194, 66), width=lw * 3)
+        d.line([(x, y), (x, y + dy * L)], fill=(124, 194, 66), width=lw * 3)
+    return im
+
+
+def lan_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return None
+
+
+def page_url():
+    """QR kodda gösterilecek adres: internette yayındaysa sayfanın kendi adresi,
+    bilgisayarda çalışıyorsa yerel ağ adresi. (adres, yerel_mi)"""
+    url = os.environ.get("AYRISTIR_URL", "")
+    if not url:
+        try:
+            url = st.context.url or ""
+        except Exception:
+            url = ""
+    host = url.split("://")[-1].split("/")[0].split(":")[0]
+    if url and host not in ("localhost", "127.0.0.1", "0.0.0.0") and not host.startswith(("192.168.", "10.", "172.")):
+        return url.split("?")[0], False
+    ip = lan_ip()
+    return (f"http://{ip}:{st.get_option('server.port')}", True) if ip else (None, True)
+
+
+def qr_png(text):
+    try:
+        import qrcode
+    except ImportError:
+        return None
+    q = qrcode.QRCode(border=2, box_size=8)
+    q.add_data(text)
+    buf = io.BytesIO()
+    q.make_image(fill_color="#0e5a3a", back_color="white").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def ring(value, color, label, sub):
+    v = max(1.0, min(100.0, value))
+    return (f'<div><svg width="58" height="58" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="none" '
+            f'stroke="#eef2ef" stroke-width="3.6"/><circle class="arc" cx="18" cy="18" r="15.9" fill="none" stroke="{color}" '
+            f'stroke-width="3.6" stroke-linecap="round" stroke-dasharray="{v:.1f} 100" transform="rotate(-90 18 18)"/></svg>'
+            f'<div><b>{label}</b><span>{sub}</span></div></div>')
+
+
+def bars(prob):
+    html = ""
+    for i in np.argsort(-prob):
+        c = C.CLASSES[i]
+        color = C.BIN_COLORS[c][1]
+        html += (f'<div class="bar"><div class="l"><span>{BIN_INFO[c][0]} {C.CLASS_LABELS_TR[c]}</span>'
+                 f'<b>%{100 * prob[i]:.1f}</b></div><div class="tr"><div class="fi" '
+                 f'style="width:{max(1.0, 100 * prob[i]):.1f}%;background:{color}"></div></div></div>')
+    return html
+
+
+model, model_name = load_model()
+card = model_card()
+for k, v in (("history", []), ("feedback", [])):
+    st.session_state.setdefault(k, v)
+
+# ---------------- menü + giriş ----------------
+cards = ""
+for f, c in HERO_CARDS:
+    t = thumb_b64(EXAMPLES / f"{f}.jpg")
+    if t:
+        tc = ICON_BG.get(c, "#fff")
+        cards += (f'<div class="fc"><img src="data:image/jpeg;base64,{t}"><div class="tg">{BIN_INFO[c][0]} '
+                  f'{C.CLASS_LABELS_TR[c]}<i style="background:{C.BIN_COLORS[c][1]};color:{tc}">{C.BIN_COLORS[c][0]}</i></div></div>')
+chips = "".join(f'<span style="background:{C.BIN_COLORS[c][1]}" title="{C.CLASS_LABELS_TR[c]}">{BIN_INFO[c][0]}</span>'
+                for c in C.CLASSES)
+st.markdown(f"""
+<div class="nav"><a class="logo" href="#top"><span class="mk">♻️</span>{APP_NAME}</a>
+<div class="links"><a href="#nasil">Nasıl çalışır</a><a href="#kutular">Kutular</a><a href="#proje">Proje</a>
+<a class="cta" href="#dene">Hemen dene</a></div></div>
+<div class="hero" id="top"><div class="in">
+<div class="kick">Sıfır Atık · Mersin Üniversitesi</div>
+<h1>Atığın hangi kutuya? <em class="hl" style="font-style:normal">Fotoğrafını çek,</em> gerisini yapay zekâ söylesin.</h1>
+<p>{APP_NAME}, atığın fotoğrafından türünü tanır ve atılacağı Sıfır Atık kutusunu rengiyle gösterir. Uygulama indirmek gerekmez, telefon tarayıcısında çalışır.</p>
+<a class="btn p" href="#dene">📷 Fotoğrafla dene</a><a class="btn s" href="#nasil">Nasıl çalışır?</a>
+<div class="chips">{chips}</div></div><div class="vis">{cards}</div></div>
+""", unsafe_allow_html=True)
+
+olc = card.get("olcumler", {})
+st.markdown(f"""<div class="stats">
+<div class="stat"><b>5</b><span>atık sınıfı ve Sıfır Atık kutusu</span></div>
+<div class="stat"><b>523</b><span>kampüste ve evde çekilen özgün fotoğraf</span></div>
+<div class="stat"><b>3.047</b><span>etiketli eğitim görüntüsü</span></div>
+<div class="stat"><b>{olc.get('CPU tahmin süresi', '~0,1 sn')}</b><span>bilgisayar işlemcisinde tahmin süresi</span></div>
+</div>""", unsafe_allow_html=True)
+
+st.markdown("""<div class="sec" id="nasil"><div class="eyebrow">Nasıl çalışır</div>
+<div class="ttl">Üç adımda <b>doğru kutu</b></div>
+<p class="lead">Model, fotoğrafın ortasındaki çerçeveye bakar. Atığı tek başına ve çerçevenin ortasına alırsan en doğru sonucu verir.</p>
+<div class="steps">
+<div class="step"><div class="n">📷</div><h4>1. Fotoğrafını çek</h4><p>Atığı yere ya da masaya koy, tek başına ve yakından çek. Flaşı kapat.</p></div>
+<div class="step"><div class="n">🧠</div><h4>2. Yapay zekâ tanısın</h4><p>MobileNetV2 modeli fotoğrafı inceler ve beş sınıfın her biri için bir olasılık hesaplar.</p></div>
+<div class="step"><div class="n">🗑️</div><h4>3. Kutunun rengine bak</h4><p>Sonuç, atılacak kutunun renginde gösterilir: sarı, mavi, yeşil, açık gri veya koyu gri.</p></div>
+</div></div>
+<div class="sec" id="dene" style="padding-bottom:14px"><div class="eyebrow">Dene</div>
+<div class="ttl">Atığını <b>tanıt</b></div></div>""", unsafe_allow_html=True)
+
+# ---------------- deneme alanı ----------------
+img, source_name = None, None
+with keyed_container("dene"):
+    tab_cek, tab_ornek, tab_qr = st.tabs(["📷 Fotoğraf çek / yükle", "🖼️ Örnek atıklar", "📱 Telefondan aç"])
+    with tab_cek:
+        file = st.file_uploader("Telefonda dokunun ve “Kamera”yı seçin; bilgisayarda bir fotoğraf sürükleyin",
+                                type=["jpg", "jpeg", "png", "webp", "heic", "heif"])
+        with st.expander("Tarayıcı kamerası (yalnızca https adreslerinde çalışır)"):
+            cam = st.camera_input("Atığın fotoğrafını çekin", label_visibility="collapsed")
+        up = file or cam
+        if up is not None:
+            uid = (getattr(up, "name", "kamera"), getattr(up, "size", 0))
+            if st.session_state.get("upload_id") != uid:  # yeni fotoğraf yüklendi
+                st.session_state.upload_id = uid
+                st.session_state.example = None
+            if not st.session_state.get("example"):
+                img = ImageOps.exif_transpose(Image.open(up)).convert("RGB")
+                source_name = uid[0]
+    with tab_ornek:
+        ex = sorted(p for p in EXAMPLES.glob("*") if p.suffix.lower() in C.IMG_EXTS) if EXAMPLES.exists() else []
+        if ex:
+            st.caption("Kampüste ve evde çektiğimiz gerçek atık fotoğrafları. Birini seçip sonucu görün.")
+            gal = keyed_container("galeri")
+            cols = gal.columns(min(6, len(ex)))
+            for i, p in enumerate(ex):
+                col = cols[i % len(cols)]
+                th = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+                img_full(col, th.crop(frame_box(th)).resize((260, 260)))
+                if col.button("Bunu dene", key=f"ex{i}", use_container_width=True):
+                    st.session_state.example = str(p)
+            if st.session_state.get("example"):
+                img = ImageOps.exif_transpose(Image.open(st.session_state.example)).convert("RGB")
+                source_name = Path(st.session_state.example).name
+        else:
+            st.info("assets/ornekler klasörüne örnek fotoğraf ekleyin.")
+    with tab_qr:
+        url, local = page_url()
+        q1, q2 = st.columns([1, 2])
+        if url:
+            png = qr_png(url)
+            if png:
+                q1.image(png, width=200)
+            if local:
+                q2.markdown("**Telefon kamerasıyla QR kodu okutun.**  \nTelefon ve bilgisayar aynı Wi-Fi ağında olmalı.")
+            else:
+                q2.markdown("**Telefon kamerasıyla QR kodu okutun.**  \nUygulama internette yayında; her ağdan ve mobil veriyle açılır.")
+            q2.code(url, language=None)
+        else:
+            q2.info("Sayfanın adresi bulunamadı.")
+
+    # ---------------- sonuç ----------------
+    if img is not None:
+        prob, dt = predict(model, img)
+        k = int(prob.argmax())
+        cls = C.CLASSES[k]
+        bin_name, color = C.BIN_COLORS[cls]
+        tc = ICON_BG.get(cls, "#ffffff")
+        key = (source_name, img.size)
+        if st.session_state.get("last") != key:
+            st.session_state.last = key
+            st.session_state.history.append(cls)
+            st.session_state.rated = False
+
+        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
+        left, right = st.columns([1.05, 1])
+        conf = 100 * prob[k]
+        left.markdown(
+            f"""<div class="res" style="background:linear-gradient(135deg,{color},{color}dd);color:{tc}">
+            <div class="top"><div class="ic">{BIN_INFO[cls][0]}</div><div><div class="t">Atık türü</div>
+            <div class="c">{C.CLASS_LABELS_TR[cls]}</div></div></div>
+            <div class="k">→ {bin_name}</div><div class="tip">{BIN_INFO[cls][1]} {BIN_INFO[cls][2]}</div></div>
+            <div class="ring">{ring(conf, color if cls not in ('metal',) else '#8f949b', f'%{conf:.0f}', 'güven')}
+            {ring(min(100, 100 * dt / 2.0), '#2e8b3e', f'{1000 * dt:.0f} ms', 'tahmin süresi · hedef ≤ 2 sn')}</div>""",
+            unsafe_allow_html=True)
+        second = int(np.argsort(-prob)[1])
+        if prob[k] < 0.6:
+            left.markdown(f'<div class="warn">🤔 <b>Model emin değil (%{conf:.0f}).</b> İkinci olasılık: '
+                          f'<b>{C.CLASS_LABELS_TR[C.CLASSES[second]]}</b> (%{100 * prob[second]:.0f}). Atığı tek başına, '
+                          f'flaşsız, iyi ışıkta ve çerçevenin ortasında tekrar çekin.</div>', unsafe_allow_html=True)
+        left.markdown("<h4 style='margin:22px 0 6px;font-family:Outfit,system-ui,sans-serif'>Tüm sınıfların olasılığı</h4>" + bars(prob),
+                      unsafe_allow_html=True)
+        img_full(right, with_frame(img), caption="Model yalnızca çerçevenin içine bakar")
+
+        # geri bildirim (yalnızca bu oturumda tutulur, hiçbir yere kaydedilmez)
+        if not st.session_state.get("rated"):
+            right.markdown("**Sonuç doğru mu?**")
+            f1, f2 = right.columns(2)
+            if f1.button("👍 Doğru", use_container_width=True):
+                st.session_state.feedback.append(True)
+                st.session_state.rated = True
+                st.rerun()
+            if f2.button("👎 Yanlış", use_container_width=True):
+                st.session_state.feedback.append(False)
+                st.session_state.rated = True
+                st.rerun()
+        else:
+            right.success("Geri bildirimin için teşekkürler!")
+
+    if st.session_state.history:
+        hist, fb = st.session_state.history, st.session_state.feedback
+        pills = "".join(f'<span class="pill" style="border-color:{C.BIN_COLORS[c][1]}">{BIN_INFO[c][0]} '
+                        f'{C.CLASS_LABELS_TR[c]}: <b>{hist.count(c)}</b></span>' for c in C.CLASSES if hist.count(c))
+        acc = f' · geri bildirime göre doğru: <b>{sum(fb)}/{len(fb)}</b>' if fb else ""
+        st.markdown(f'<div class="sess"><b>Bu oturumda {len(hist)} atık sınıflandırıldı{acc}</b>{pills}</div>',
+                    unsafe_allow_html=True)
+
+# ---------------- kutular ----------------
+bins = ""
+for c in C.CLASSES:
+    name, color = C.BIN_COLORS[c]
+    tc = ICON_BG.get(c, "#ffffff")
+    bins += (f'<div class="bin" style="background:{color};color:{tc}"><div class="e">{BIN_INFO[c][0]}</div>'
+             f'<h4>{C.CLASS_LABELS_TR[c]}</h4><div class="bn">{name}</div><p>{BIN_INFO[c][1]}</p>'
+             f'<div class="tp">💡 {BIN_INFO[c][2]}</div></div>')
+st.markdown(f"""<div class="sec" id="kutular"><div class="eyebrow">Kutu rehberi</div>
+<div class="ttl">Hangi kutuya <b>ne atılır?</b></div>
+<p class="lead">Renkler, Sıfır Atık Yönetmeliği’ndeki (Resmî Gazete, 12.07.2019) biriktirme ekipmanı renkleridir.</p>
+<div class="bins">{bins}</div></div>""", unsafe_allow_html=True)
+
+# ---------------- proje ----------------
+kv = "".join(f'<div class="kv"><span>{k}</span><b>{v}</b></div>' for k, v in olc.items())
+st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">Proje</div>
+<div class="ttl">Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması</div>
+<div class="about"><div class="card"><h4>Nasıl geliştirildi?</h4><ul>
+<li><b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 523 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.</li>
+<li><b>Model:</b> ImageNet ile önceden eğitilmiş MobileNetV2, iki aşamalı transfer öğrenmeyle 5 sınıfa uyarlandı. ResNet50 ve EfficientNetB0 ile karşılaştırıldı.</li>
+<li><b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.</li>
+<li><b>Gizlilik:</b> Giriş gerekmez, fotoğraflar sunucuda saklanmaz.</li></ul></div>
+<div class="card"><h4>🧠 {card.get('ad', 'MobileNetV2')}</h4>{kv}
+<p style="color:var(--mute);font-size:13px;margin:10px 0 0">{card.get('not', '')}</p></div></div></div>
+<div class="foot"><div><b>♻️ {APP_NAME}</b><br>{APP_TAGLINE}</div>
+<div>Zeynep Betül Yılmaz · Bitirme Projesi<br>Mersin Üniversitesi Bilgisayar Mühendisliği · 2026</div></div>
+""", unsafe_allow_html=True)

@@ -1,0 +1,6 @@
+streamlit>=1.40
+tensorflow-cpu==2.20.0
+numpy
+pillow
+pillow-heif
+qrcode[pil]
