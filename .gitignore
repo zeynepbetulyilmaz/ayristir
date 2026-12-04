@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 .venv/
+oyun_yerel.db
+geri_bildirim_foto/

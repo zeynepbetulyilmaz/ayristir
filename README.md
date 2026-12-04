@@ -25,6 +25,14 @@ Model fotoğrafın yalnızca ortasındaki kareye (çerçeve) bakar.
 
 Fotoğraflar sunucuda saklanmaz; giriş gerekmez.
 
+## Hesap ve oyunlaştırma (isteğe bağlı)
+- Takma ad + 4 haneli PIN ile hesap (kişisel veri yok), isteğe bağlı fakülte.
+- Puan, sonuçtan sonra **"kutuya attım"** onayıyla kazanılır; aynı fotoğraf iki kez sayılmaz, saatte en fazla 30 atık.
+- Seviyeler: Tohum → Filiz → Fidan → Ağaç → Koru → Orman → Ekosistem; temalar: kampüs, orman, deniz; 8 rozet.
+- Kampüs ormanı: herkesin attığı her 10 atık bir ağaç; fakülteler yarışı ve ilk 10.
+- Hesabı olanların "sonuç yanlış" geri bildirimleri (izin verilirse fotoğrafıyla) yeni eğitim verisi adayı olarak saklanır.
+- Kalıcı kayıt için Supabase: bkz. `SUPABASE_KURULUM.md`. Bağlanmazsa geçici SQLite ile çalışır.
+
 ## Yerelde çalıştırma
 ```
 pip install -r requirements.txt
