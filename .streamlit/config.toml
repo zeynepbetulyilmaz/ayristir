@@ -6,6 +6,15 @@ maxUploadSize = 50
 enableXsrfProtection = false
 enableCORS = false
 
-[theme]
-base = "light"
+[theme.light]
+# açık ve koyu tema ayrı tanımlı: Streamlit cihazın ayarını izler (app.py içindeki CSS de iki temayı tanımlar)
 primaryColor = "#2e8b3e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f7f2"
+textColor = "#14201a"
+
+[theme.dark]
+primaryColor = "#3fa553"
+backgroundColor = "#0f1512"
+secondaryBackgroundColor = "#1a241f"
+textColor = "#e7efe9"

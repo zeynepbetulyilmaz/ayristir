@@ -32,6 +32,16 @@ izin veren lisansıyla dağıtılır; uygulama ticari amaçla kullanılmamalıd�
 
 Fotoğraflar sunucuda saklanmaz; giriş gerekmez.
 
+## Arayüz
+- **Türkçe / English**: sağ üstteki düğmeyle dil değişir (`?lang=en` adresiyle de açılır). Metinler `dil.py` + `ceviri_en.py`;
+  Streamlit'in hazır İngilizce yazıları (Upload, Take Photo…) Türkçede çevrilir.
+- **Açık / koyu tema**: cihaz ayarını izler (`.streamlit/config.toml` içinde `[theme.light]` ve `[theme.dark]`).
+- **Telefonda**: altta sabit "Atığını tanıt" düğmesi, kısa giriş bölümü, deneme alanı sayfanın başında.
+- **Model başarımı** bölümü: yaklaşımların ve sınıfların doğruluğu, güven aralığı, sınırlılıklar.
+- **Sahneler** (`sahneler.py`): Mersin kampüsünden esinlenen çizimler (Toroslar, deniz, palmiyeler, Sıfır Atık kutu seti);
+  mevsim tarihe göre değişir (kışın kar, ilkbaharda çiçek, yazın güneş, sonbaharda yaprak), yılbaşı haftalarında ışık süsü.
+- Simgeler: Lucide (ISC lisansı, `ikonlar.py`).
+
 ## Hesap ve oyunlaştırma (isteğe bağlı)
 - Takma ad + 4 haneli PIN ile hesap (kişisel veri yok), isteğe bağlı fakülte.
 - Puan, atığı attığı anda **kutunun canlı kamerayla çekilen fotoğrafı** doğrulanınca kazanılır (galeriden seçilemez, 10 dakika süre).
