@@ -511,6 +511,18 @@ KUTU_ANAHTAR = kutu_qr.anahtar(st.secrets)  # QR etiket imzası; Streamlit Secre
 depo = get_depo()
 
 
+_IZ_R = None
+
+
+def parmak_izi(v):
+    """128 bitlik görüntü parmak izi (rastgele düzlemlerle SimHash; bkz. clip_model.benzerlik_ozeti, aynı tohum).
+    app.py'de tanımlı: sunucu, güncellemede önbellekteki eski clip_model modülünü kullanmaya devam edebiliyor."""
+    global _IZ_R
+    if _IZ_R is None or _IZ_R.shape[0] != len(v):
+        _IZ_R = np.random.default_rng(20261224).standard_normal((len(v), 128)).astype(np.float32)
+    return np.packbits(np.asarray(v, np.float32) @ _IZ_R > 0).tobytes().hex()
+
+
 def foto_hash(im):
     return hashlib.sha1(np.asarray(im.convert("L").resize((48, 48))).tobytes()).hexdigest()
 
@@ -1039,12 +1051,12 @@ def deneme_alani(qr_sekmesi=True):
                 st.session_state.atildi = None
                 st.session_state.kutu_ac = False
                 st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
-                st.session_state.atik_iz = clip_model.benzerlik_ozeti(vek)
+                st.session_state.atik_iz = parmak_izi(vek)
                 st.session_state.tanit_mesaj = None
                 if st.session_state.user and not ornek:  # örnek fotoğraflar puan vermez
                     try:
                         puan_t, mesaj_t = oyun.tanit(depo, st.session_state.user["id"], cls, float(prob[k]), key, prob[k] < EMIN_ESIK,
-                                                     clip_model.benzerlik_ozeti(vek))
+                                                     parmak_izi(vek))
                     except Exception:
                         puan_t, mesaj_t = 0, None
                     if puan_t:
