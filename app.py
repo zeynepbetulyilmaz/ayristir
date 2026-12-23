@@ -1039,12 +1039,12 @@ def deneme_alani(qr_sekmesi=True):
                 st.session_state.atildi = None
                 st.session_state.kutu_ac = False
                 st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
-                st.session_state.atik_iz = model.benzerlik_ozeti(vek)
+                st.session_state.atik_iz = clip_model.benzerlik_ozeti(vek)
                 st.session_state.tanit_mesaj = None
                 if st.session_state.user and not ornek:  # örnek fotoğraflar puan vermez
                     try:
                         puan_t, mesaj_t = oyun.tanit(depo, st.session_state.user["id"], cls, float(prob[k]), key, prob[k] < EMIN_ESIK,
-                                                     model.benzerlik_ozeti(vek))
+                                                     clip_model.benzerlik_ozeti(vek))
                     except Exception:
                         puan_t, mesaj_t = 0, None
                     if puan_t:

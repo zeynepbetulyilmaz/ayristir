@@ -75,6 +75,19 @@ def gercek_cekirdek():
     return max(1, min(4, n))
 
 
+_R = None
+
+
+def benzerlik_ozeti(v):
+    """128 bitlik görüntü parmak izi (rastgele düzlemlerle SimHash, 32 onaltılık karakter). Aynı atığın yeni fotoğrafları
+    birkaç bit farklı, farklı atıklar çok farklı çıkar (549 fotoğrafta ≤20 bit eşiği: farklı atıkların %1,1'i karışıyor).
+    Modül düzeyinde: sunucuda önbellekteki eski model nesnesi de kullanabilsin."""
+    global _R
+    if _R is None or _R.shape[0] != len(v):
+        _R = np.random.default_rng(20261224).standard_normal((len(v), 128)).astype(np.float32)
+    return np.packbits(np.asarray(v, np.float32) @ _R > 0).tobytes().hex()
+
+
 class Siniflandirici:
     def __init__(self, kafa_yolu):
         from open_clip.factory import get_model_config
@@ -136,15 +149,6 @@ class Siniflandirici:
     def vektor(self, img):
         v = self._ileri(self.on_isle(img.convert("RGB")))
         return v / (np.linalg.norm(v) + 1e-8)
-
-    _R = None
-
-    def benzerlik_ozeti(self, v):
-        """128 bitlik görüntü parmak izi (rastgele düzlemlerle SimHash, 32 onaltılık karakter). Aynı atığın yeni fotoğrafları
-        birkaç bit farklı, farklı atıklar çok farklı çıkar (549 fotoğrafta ≤20 bit eşiği: farklı atıkların %1,1'i karışıyor)."""
-        if Siniflandirici._R is None:
-            Siniflandirici._R = np.random.default_rng(20261224).standard_normal((len(v), 128)).astype(np.float32)
-        return np.packbits(v @ Siniflandirici._R > 0).tobytes().hex()
 
     @staticmethod
     def _sm(z):
