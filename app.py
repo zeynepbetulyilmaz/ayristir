@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np  # noqa: E402
 import streamlit as st  # noqa: E402
+import streamlit.components.v1 as components  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
 try:  # Samsung/iPhone kameraları HEIC kaydedebilir
@@ -166,6 +167,10 @@ a,a:hover,.nav a,.hero a,.btn{{text-decoration:none!important}}
 .stTabs [aria-selected="true"] p{{color:var(--g2)!important}}
 .stTabs [data-baseweb="tab-highlight"]{{background:var(--g2)!important;height:3px}}
 .st-key-dene [data-testid="stImage"] img{{max-height:560px;object-fit:contain;border-radius:20px}}
+[data-testid="stCameraInput"] div:has(> video),[data-testid="stCameraInput"] div:has(> img){{position:relative}}
+[data-testid="stCameraInput"] div:has(> video)::after,[data-testid="stCameraInput"] div:has(> img)::after{{content:"";position:absolute;
+left:50%;top:50%;width:var(--ayrk,0px);height:var(--ayrk,0px);transform:translate(-50%,-50%);border:3px solid #7bd389;border-radius:6px;
+box-shadow:0 0 0 9999px rgba(0,0,0,.38);pointer-events:none;z-index:2}}
 [data-testid="stFileUploaderDropzone"]{{background:#fff;border:2px dashed #b9d7bd;border-radius:20px;padding:28px}}
 .stButton>button{{border-radius:999px;border:1px solid var(--line);font-weight:600}}
 .stButton>button:hover{{border-color:var(--g2);color:var(--g2)}}
@@ -443,10 +448,19 @@ img, source_name = None, None
 with keyed_container("dene"):
     tab_cek, tab_ornek, tab_qr = st.tabs(["📷 Fotoğraf çek / yükle", "🖼️ Örnek atıklar", "📱 Telefondan aç"])
     with tab_cek:
-        file = st.file_uploader("Telefonda dokunun ve “Kamera”yı seçin; bilgisayarda bir fotoğraf sürükleyin",
-                                type=["jpg", "jpeg", "png", "webp", "heic", "heif"])
-        with st.expander("Tarayıcı kamerası (yalnızca https adreslerinde çalışır)"):
+        # type filtresi yok: Samsung Internet gibi tarayıcılar kamera fotoğrafını uzantısız adla gönderebiliyor ve
+        # Streamlit bunu sessizce reddediyordu. Dosyanın görüntü olup olmadığını aşağıda kendimiz denetliyoruz.
+        file = st.file_uploader("Telefonda dokunun ve “Kamera”yı ya da galeriyi seçin; bilgisayarda bir fotoğraf sürükleyin")
+        with st.expander("📸 Çerçeveli canlı kamera: atığı yeşil karenin içine al"):
+            st.caption("Tarayıcı kamera izni ister. Atık yeşil karenin içinde ve tek başına olsun; model yalnızca bu kareye bakar.")
             cam = st.camera_input("Atığın fotoğrafını çekin", label_visibility="collapsed")
+            # Çerçevenin boyutu: görüntünün kısa kenarının %80'i (modelin baktığı kare, CROP). Görüntü boyutunu ölçer.
+            components.html(f"""<script>
+            const D = window.parent.document;
+            setInterval(() => D.querySelectorAll('[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img')
+              .forEach(v => {{ const r = v.getBoundingClientRect();
+                if (r.width && r.height) v.parentElement.style.setProperty('--ayrk', ({CROP} * Math.min(r.width, r.height)) + 'px'); }}), 400);
+            </script>""", height=0)
         up = file or cam
         if up is not None:
             uid = (getattr(up, "name", "kamera"), getattr(up, "size", 0))
@@ -454,8 +468,12 @@ with keyed_container("dene"):
                 st.session_state.upload_id = uid
                 st.session_state.example = None
             if not st.session_state.get("example"):
-                img = ImageOps.exif_transpose(Image.open(up)).convert("RGB")
-                source_name = uid[0]
+                try:
+                    img = ImageOps.exif_transpose(Image.open(up)).convert("RGB")
+                    source_name = uid[0]
+                except Exception:  # görüntü olmayan ya da okunamayan dosya
+                    img = None
+                    st.error("Bu dosya fotoğraf olarak açılamadı. JPG, PNG, WEBP veya HEIC bir fotoğraf seçin.")
     with tab_ornek:
         ex = sorted(p for p in EXAMPLES.glob("*") if p.suffix.lower() in C.IMG_EXTS) if EXAMPLES.exists() else []
         if ex:
