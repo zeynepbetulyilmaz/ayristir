@@ -878,8 +878,8 @@ def hesap_sayfasi(user):
 <span class="chip">{sahneler.MEVSIMLER[ms]} {mevsim_adi}</span></div>''', unsafe_allow_html=True)
     st.markdown(f'''<div class="kpi"><div><b>{ist["puan"]}</b><span>{t("puan")}</span></div><div><b>{ist.get("tanit", 0)}</b><span>{t("tanıtılan atık")}</span></div>
 <div><b>{ist["adet"]}</b><span>{t("kutuya atılan atık")}</span></div><div><b>{ist["seri"]}</b><span>{t("gün üst üste")}</span></div></div>''', unsafe_allow_html=True)
-    st.markdown(f'<a class="mcta" href="#dene">{ikon("camera", 20)} {t("Atığını tanıt")}</a>'
-                f'<div class="sec" id="dene" style="padding:26px 0 12px"><div class="eyebrow">{t("Atık tanıt")}</div>'
+    st.markdown(f'<a class="mcta" href="#dene">{ikon("camera", 20)} {t("Atığını tanıt")}</a>', unsafe_allow_html=True)
+    st.markdown(f'<div class="sec" id="dene" style="padding:26px 0 12px"><div class="eyebrow">{t("Atık tanıt")}</div>'
                 f'<div class="ttl">{t("Atığını tanıt, <b>puanını topla</b>")}</div>'
                 f'<p class="lead">{t("Tanıttığın her atık {p} puan, doğru kutuya atıp doğruladığın her atık {q} puan.", p=oyun.PUAN_TANIT, q=oyun.PUAN_ATIK)}</p></div>',
                 unsafe_allow_html=True)
@@ -1039,10 +1039,12 @@ def deneme_alani(qr_sekmesi=True):
                 st.session_state.atildi = None
                 st.session_state.kutu_ac = False
                 st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
+                st.session_state.atik_iz = model.benzerlik_ozeti(vek)
                 st.session_state.tanit_mesaj = None
                 if st.session_state.user and not ornek:  # örnek fotoğraflar puan vermez
                     try:
-                        puan_t, mesaj_t = oyun.tanit(depo, st.session_state.user["id"], cls, float(prob[k]), key, prob[k] < EMIN_ESIK)
+                        puan_t, mesaj_t = oyun.tanit(depo, st.session_state.user["id"], cls, float(prob[k]), key, prob[k] < EMIN_ESIK,
+                                                     model.benzerlik_ozeti(vek))
                     except Exception:
                         puan_t, mesaj_t = 0, None
                     if puan_t:
@@ -1135,19 +1137,23 @@ def deneme_alani(qr_sekmesi=True):
                                     ozet = f"{key}:{kh}" + (f":q{qr_id}" if qr_id else "")
                                     try:
                                         if user:
-                                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), ozet, prob[k] < EMIN_ESIK, qr_id)
+                                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), ozet, prob[k] < EMIN_ESIK, qr_id,
+                                                                        st.session_state.get("atik_iz"))
                                             nasil = (t("QR etiketi okundu (kutu {id})", id=qr_id) if qr_id else t("Kutu fotoğrafla doğrulandı"))
                                             st.session_state.atildi = t(hata) if hata else (
                                                 "✅ " + nasil + ": " + t("+{p} puan! Ağacın büyüyor 🌱 (gelişimini Hesabım sayfasında görebilirsin)", p=puan))
                                             if puan:
                                                 st.toast(t("+{p} puan", p=puan), icon="🌱")
                                                 st.balloons()
-                                        elif key in st.session_state.anon_hash:
+                                        elif key in st.session_state.anon_hash or any(
+                                                bin(int(e, 16) ^ int(st.session_state.get("atik_iz") or "0", 16)).count("1") <= oyun.BENZER_BIT
+                                                for e in st.session_state.get("anon_iz", [])):
                                             st.session_state.atildi = t("Bu atık zaten sayıldı; yeni bir atıkla devam et.")
                                         elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
                                             depo.atis_ekle(None, hedef, float(prob[k]), 0, ozet, prob[k] < EMIN_ESIK)
                                             st.session_state.anon_atis += 1
                                             st.session_state.anon_hash.add(key)
+                                            st.session_state.setdefault("anon_iz", []).append(st.session_state.get("atik_iz") or "0")
                                             st.session_state.atildi = t("Kutu doğrulandı ✅ Atığın kampüs ormanına katkı sağladı 🌳 "
                                                                         "Hesap açarsan kendi ağacını da büyütürsün.")
                                         else:

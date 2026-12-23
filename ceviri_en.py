@@ -243,4 +243,6 @@ EN = {
  "Bugünkü tanıtma puanı sınırına ulaştın; atığı kutuya atarak puan kazanmaya devam edebilirsin.": "You've reached today's limit for scanning points; you can keep earning by putting items in bins.",
  "tanıtıldı": "scanned", "kutuya atıldı": "binned",
  "Giriş yap / Hesap aç": "Log in / Sign up",
+ "Bu atığı bugün zaten tanıttın; yeni bir atıkla devam et.": "You already scanned this item today; carry on with a new one.",
+ "Bu atığı bugün zaten kutuya attın; aynı atığın yeni fotoğrafı puan vermez.": "You already binned this item today; a new photo of the same item earns no points.",
 }

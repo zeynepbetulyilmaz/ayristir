@@ -38,6 +38,7 @@ KUTU_SURE_DK = 10       # atığın fotoğrafından sonra kutu fotoğrafı için
 PUAN_TANIT = 5          # atığı tanıtmak (fotoğrafını çekip sınıflandırmak); her fotoğraf bir kez
 PUAN_ATIK = 10          # atığın kutuya atıldığı doğrulandı (QR etiketi ya da kutunun fotoğrafı)
 PUAN_QRSIZ = PUAN_ATIK  # eski ad (uyumluluk)
+BENZER_BIT = 20         # görüntü parmak izleri en fazla bu kadar bit farklıysa "aynı atık" sayılır (bkz. clip_model.benzerlik_ozeti)
 GUNLUK_TANIT = 20       # günde en fazla bu kadar tanıtma puanlanır (galeriden fotoğrafla puan toplanmasın)
 QR_BEKLEME_SN = 60      # aynı kişi aynı etiketli kutuyu en erken bu kadar saniye sonra yeniden kullanabilir
 PUAN_YENI_TUR = 5       # bir türü ilk kez atma bonusu
@@ -332,17 +333,42 @@ def istatistik(depo, uid):
 
 
 def _parcalar(h):
-    """Atık ve kutu fotoğrafı özetleri (QR kutu kimliği "q..." hariç: aynı kutu tekrar kullanılabilir)."""
-    return {x for x in (h or "").split(":") if x and not x.startswith("q")}
+    """Atık ve kutu fotoğrafı özetleri (QR kutu kimliği "q..." ve parmak izi "s..." hariç)."""
+    return {x for x in (h or "").split(":") if x and not x.startswith(("q", "s"))}
 
 
-def kutuya_at(depo, uid, sinif, guven, foto_hash, dusuk_guven, qr_id=None):
+def _iz(h):
+    """Kayıttaki görüntü parmak izi (":s<32 onaltılık>") ya da None."""
+    for x in (h or "").split(":"):
+        if x.startswith("s") and len(x) == 33:
+            return x[1:]
+    return None
+
+
+def _ayni_atik_bugun(kayitlar, iz, tanitma):
+    """Bugün, aynı türden (tanıtma ya da atış) bir kayıtta bu atığın benzeri var mı?"""
+    if not iz:
+        return False
+    bugun = dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date().isoformat()
+    for a in kayitlar:
+        if tanitma_mi(a) == tanitma and _gun(a["zaman"]) == bugun:
+            e = _iz(a["foto_hash"])
+            if e and bin(int(e, 16) ^ int(iz, 16)).count("1") <= BENZER_BIT:
+                return True
+    return False
+
+
+def kutuya_at(depo, uid, sinif, guven, foto_hash, dusuk_guven, qr_id=None, iz=None):
     """Puanı ekler (kutu doğrulandıktan sonra çağrılır). foto_hash = "<atık>:<kutu>[:q<etiket kimliği>]".
     Döner: (eklenen puan, mesaj)."""
     atis = depo.atislar(uid)
     yeni = _parcalar(foto_hash)
     if any(yeni & _parcalar(a["foto_hash"]) for a in atis):
         return 0, "Bu fotoğraf zaten sayıldı; yeni bir atıkla tekrar dene."
+    if _ayni_atik_bugun(atis, iz, tanitma=False):
+        return 0, "Bu atığı bugün zaten kutuya attın; aynı atığın yeni fotoğrafı puan vermez."
+    if iz:
+        foto_hash = f"{foto_hash}:s{iz}"
     if qr_id:
         sinir = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=QR_BEKLEME_SN)
         if any(f"q{qr_id}" in (a["foto_hash"] or "").split(":") and
@@ -358,12 +384,17 @@ def kutuya_at(depo, uid, sinif, guven, foto_hash, dusuk_guven, qr_id=None):
     return puan, None
 
 
-def tanit(depo, uid, sinif, guven, foto_ozet, dusuk_guven):
-    """Atığı tanıtma puanı (her fotoğraf bir kez, günde en fazla GUNLUK_TANIT). Döner: (eklenen puan, mesaj)."""
+def tanit(depo, uid, sinif, guven, foto_ozet, dusuk_guven, iz=None):
+    """Atığı tanıtma puanı: her fotoğraf bir kez, aynı atığın yeni fotoğrafı aynı gün bir kez daha puan vermez,
+    günde en fazla GUNLUK_TANIT. Döner: (eklenen puan, mesaj)."""
     atis = depo.atislar(uid)
     kayit = "t" + foto_ozet
-    if any(a["foto_hash"] == kayit for a in atis):
-        return 0, None  # bu fotoğraf zaten puanlandı; sessizce geç
+    if any((a["foto_hash"] or "").split(":")[0] == kayit for a in atis):
+        return 0, "Bu fotoğraf zaten sayıldı; yeni bir atıkla tekrar dene."
+    if _ayni_atik_bugun(atis, iz, tanitma=True):
+        return 0, "Bu atığı bugün zaten tanıttın; yeni bir atıkla devam et."
+    if iz:
+        kayit += f":s{iz}"
     bugun = dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date().isoformat()
     if sum(1 for a in atis if tanitma_mi(a) and _gun(a["zaman"]) == bugun) >= GUNLUK_TANIT:
         return 0, "Bugünkü tanıtma puanı sınırına ulaştın; atığı kutuya atarak puan kazanmaya devam edebilirsin."
