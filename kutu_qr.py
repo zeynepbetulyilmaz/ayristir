@@ -78,6 +78,16 @@ def qr_oku(img: Image.Image) -> list[str]:
     büyütme ve kontrast iyileştirme sırayla denenir; ilk bulunan döner."""
     import cv2
 
+    sonuc = _qr_oku(img)
+    if not sonuc:  # ön kamera ya da tarayıcı fotoğrafı aynalamış olabilir: QR aynada okunmaz
+        from PIL import ImageOps
+        sonuc = _qr_oku(ImageOps.mirror(img))
+    return sonuc
+
+
+def _qr_oku(img: Image.Image) -> list[str]:
+    import cv2
+
     g0 = np.asarray(img.convert("L"))
     if max(g0.shape) > 1600:  # çok büyük fotoğrafı küçült (hız)
         f = 1600 / max(g0.shape)

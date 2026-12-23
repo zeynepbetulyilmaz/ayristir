@@ -173,6 +173,7 @@ a,a:hover,.nav a,.hero a,.btn{{text-decoration:none!important}}
 .stTabs [data-baseweb="tab-highlight"]{{background:var(--g2)!important;height:3px}}
 .st-key-dene [data-testid="stImage"] img{{max-height:560px;object-fit:contain;border-radius:20px}}
 [data-testid="stCameraInput"] div:has(> video),[data-testid="stCameraInput"] div:has(> img){{position:relative}}
+[data-testid="stCameraInput"] video{{transform:none!important}} /* arka kamera: ayna görüntüsü yok */
 [data-testid="stCameraInput"] div:has(> video)::after,[data-testid="stCameraInput"] div:has(> img)::after{{content:"";position:absolute;
 left:50%;top:50%;width:var(--ayrk,0px);height:var(--ayrk,0px);transform:translate(-50%,-50%);border:3px solid #7bd389;border-radius:6px;
 box-shadow:0 0 0 9999px rgba(0,0,0,.38);pointer-events:none;z-index:2}}
@@ -291,8 +292,24 @@ box-shadow:0 0 0 9999px rgba(0,0,0,.38);pointer-events:none;z-index:2}}
 
 
 # Kamera görüntüsüne çerçeve: kısa kenarın %80'i (modelin baktığı kare, CROP). Video boyutunu ölçüp CSS değişkenine yazar.
+# Arka kamera: Streamlit'in kamera bileşeni ön kamerayı ister; tarayıcının kamera isteğini arka kameraya çeviririz
+# (yalnızca bu sayfa için). Ön kameraya gerek yok: atık ve kutu etiketi arka kamerayla çekilir.
 components.html(f"""<script>
-const D = window.parent.document;
+const W = window.parent, D = W.document;
+const md = W.navigator.mediaDevices;
+if (md && md.getUserMedia && !md.__ayristir) {{
+  const asil = md.getUserMedia.bind(md);
+  md.getUserMedia = (c) => {{
+    if (c && c.video) {{
+      const v = (typeof c.video === "object") ? Object.assign({{}}, c.video) : {{}};
+      if (!v.deviceId) v.facingMode = {{ ideal: "environment" }};
+      v.width = {{ ideal: 1280 }};  // Streamlit kutunun genişliğini (~320 px) ister; QR ve sınıflandırma için çok küçük
+      c = Object.assign({{}}, c, {{ video: v }});
+    }}
+    return asil(c);
+  }};
+  md.__ayristir = true;
+}}
 setInterval(() => D.querySelectorAll('[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img')
   .forEach(v => {{ const r = v.getBoundingClientRect();
     if (r.width && r.height) v.parentElement.style.setProperty('--ayrk', ({CROP} * Math.min(r.width, r.height)) + 'px'); }}), 400);
