@@ -44,11 +44,12 @@ Fotoğraflar sunucuda saklanmaz; giriş gerekmez.
 
 ## Hesap ve oyunlaştırma (isteğe bağlı)
 - Takma ad + 4 haneli PIN ile hesap (kişisel veri yok), isteğe bağlı fakülte.
-- Puan, atığı attığı anda **kutunun canlı kamerayla çekilen fotoğrafı** doğrulanınca kazanılır (galeriden seçilemez, 10 dakika süre).
-  Doğrulama CLIP ile yapılır: kutu var mı, türü atığın kutusuyla uyuşuyor mu, ekran/basılı fotoğraf mı, atığın kendi fotoğrafı mı.
-  Eşikler henüz gerçek kampüs kutusu fotoğraflarıyla ayarlanmadı (ilk sürüm). Aynı atık ya da aynı kutu fotoğrafı iki kez sayılmaz,
-  saatte en fazla 30 atık. Kutu fotoğrafları saklanmaz, yalnızca özet (hash) tutulur.
-- Hesabım sayfası: karşılama, seviye ve tema (kampüs, orman, deniz; Fidan'da 🌸 Bahar, Ağaç'ta 🌙 Kampüste gece açılır),
+- Puan: atığı **tanıtmak 5 puan** (her fotoğraf bir kez, günde en fazla 20; örnek fotoğraflar puan vermez), atığın **kutuya atıldığını
+  doğrulamak 10 puan** (+ bir türü ilk kez atma bonusu 5). Kutu, canlı kamerayla çekilen QR etiketi ya da kutunun fotoğrafıyla doğrulanır
+  (galeriden seçilemez, 10 dakika süre); CLIP ile kutu var mı, türü uyuşuyor mu, ekran/basılı fotoğraf mı denetlenir. Aynı atık ya da
+  aynı kutu fotoğrafı iki kez sayılmaz, saatte en fazla 30 atış. Kutu fotoğrafları saklanmaz, yalnızca özet (hash) tutulur.
+- Atıklar ana sayfadan ya da Hesabım sayfasından gönderilebilir; puan ve sayılar hemen güncellenir.
+- Hesabım sayfası: karşılama, seviye ve tema (kampüs; Fidan'da 🌸 Bahar, Ağaç'ta 🌙 Kampüste gece açılır),
   son 14 günün grafiği, kutulara göre dağılım, rozetler, son atıklar ve fakültenin yarıştaki durumu (sıra, puan, katkı payı, fakülte ormanı).
 - "Bu cihazda beni hatırla": imzalı oturum çerezi (30 gün); PIN saklanmaz.
 

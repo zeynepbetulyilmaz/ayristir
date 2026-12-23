@@ -725,7 +725,7 @@ def hesap_sayfasi(user):
     sv = oyun.seviye(ist["puan"])
     nav(f'<span class="who">{ikon("user", 18)} {t("Hesabım")} · {html.escape(user["nick"])}</span>')
     b1, _, b3 = st.columns([1.3, 1, 1])
-    if b1.button(t("Atık at (ana sayfa)"), use_container_width=True, type="primary", icon=":material/photo_camera:"):
+    if b1.button(t("Ana sayfa"), use_container_width=True, icon=":material/home:"):
         st.session_state.sayfa = "ana"
         st.rerun()
     if b3.button(t("Çıkış yap"), use_container_width=True, icon=":material/logout:"):
@@ -750,8 +750,14 @@ def hesap_sayfasi(user):
 <p>{mesaj}</p><span class="chip">{sv["emoji"]} {seviye_adi(sv)}</span><span class="chip">{sonraki}</span>
 <span class="chip">{ikon("building-2", 15)} {html.escape(fak_adi(user.get("fakulte")))}</span>
 <span class="chip">{sahneler.MEVSIMLER[ms]} {mevsim_adi}</span></div>''', unsafe_allow_html=True)
-    st.markdown(f'''<div class="kpi"><div><b>{ist["puan"]}</b><span>{t("puan")}</span></div><div><b>{ist["adet"]}</b><span>{t("doğrulanmış atık")}</span></div>
-<div><b>{ist["seri"]}</b><span>{t("gün üst üste")}</span></div><div><b>{ist["hafta"]}</b><span>{t("bu hafta")}</span></div></div>''', unsafe_allow_html=True)
+    st.markdown(f'''<div class="kpi"><div><b>{ist["puan"]}</b><span>{t("puan")}</span></div><div><b>{ist.get("tanit", 0)}</b><span>{t("tanıtılan atık")}</span></div>
+<div><b>{ist["adet"]}</b><span>{t("kutuya atılan atık")}</span></div><div><b>{ist["seri"]}</b><span>{t("gün üst üste")}</span></div></div>''', unsafe_allow_html=True)
+    st.markdown(f'<a class="mcta" href="#dene">{ikon("camera", 20)} {t("Atığını tanıt")}</a>'
+                f'<div class="sec" id="dene" style="padding:26px 0 12px"><div class="eyebrow">{t("Atık tanıt")}</div>'
+                f'<div class="ttl">{t("Atığını tanıt, <b>puanını topla</b>")}</div>'
+                f'<p class="lead">{t("Tanıttığın her atık {p} puan, doğru kutuya atıp doğruladığın her atık {q} puan.", p=oyun.PUAN_TANIT, q=oyun.PUAN_ATIK)}</p></div>',
+                unsafe_allow_html=True)
+    deneme_alani(qr_sekmesi=False)
 
     with st.container(key="hesap"):
         acik = {tm for tm in oyun.TEMALAR if sv["no"] >= oyun.TEMA_KILIDI.get(tm, 0)}
@@ -807,7 +813,8 @@ def hesap_sayfasi(user):
                     unsafe_allow_html=True)
 
     kz = oyun.rozetler(ist)
-    son = "".join(f'<div class="ak"><b>{ikon(SINIF_IKON[a["sinif"]], 16)} {sinif_adi(a["sinif"])}</b><span>+{a["puan"]} · '
+    son = "".join(f'<div class="ak"><b>{ikon(SINIF_IKON[a["sinif"]], 16)} {sinif_adi(a["sinif"])}</b><span>'
+                  f'{t("tanıtıldı") if oyun.tanitma_mi(a) else t("kutuya atıldı")} · +{a["puan"]} · '
                   f'{oyun._gun(a["zaman"])[8:10]}.{oyun._gun(a["zaman"])[5:7]}</span></div>' for a in ist["son"]) or \
         f'<div class="sub">{t("Henüz atık yok.")}</div>'
     r1, r2 = st.columns([1.4, 1])
@@ -818,6 +825,266 @@ def hesap_sayfasi(user):
     if not getattr(depo, "kalici", False):
         st.caption(t("Deneme modu: kalıcı veritabanı bağlı olmadığı için puanlar uygulama yeniden başlayınca sıfırlanır."))
     alt_bilgi()
+
+
+# ---------------- deneme alanı (ana sayfada ve Hesabım'da) ----------------
+def deneme_alani(qr_sekmesi=True):
+    """Atık fotoğrafı -> sonuç -> tanıtma puanı -> kutuya at (QR/fotoğraf) -> geri bildirim."""
+    img, source_name = None, None
+    with st.container(key="dene"):
+        sekmeler = [f":material/photo_camera: {t('Fotoğraf çek / yükle')}", f":material/image: {t('Örnek atıklar')}"]
+        if qr_sekmesi:
+            sekmeler.append(f":material/smartphone: {t('Telefondan aç')}")
+        tabs = st.tabs(sekmeler)
+        tab_cek, tab_ornek = tabs[0], tabs[1]
+        tab_qr = tabs[2] if qr_sekmesi else st.empty()
+        with tab_cek:
+            n_y = st.session_state.yukle_no
+            cam = None
+            if not st.session_state.kamera_acik:
+                if st.button(t("Çerçeveli kamerayı aç (önerilen)"), type="primary", use_container_width=True, icon=":material/photo_camera:"):
+                    st.session_state.kamera_acik = True
+                    st.rerun()
+            else:
+                st.caption(t("Atığı yeşil karenin içine, tek başına al; model yalnızca bu kareye bakar. Tarayıcı bir kez kamera izni ister. "
+                             "Kamera açılmazsa: adres çubuğundaki kilit simgesi → İzinler → Kamera → İzin ver."))
+                cam = st.camera_input(t("Atığın fotoğrafını çekin"), label_visibility="collapsed", key=f"kamera_{n_y}")
+                if st.button(t("Kamerayı kapat"), key="kamera_kapat", icon=":material/videocam_off:"):
+                    st.session_state.kamera_acik = False
+                    st.rerun()
+            # type filtresi yok: Samsung Internet kamera fotoğrafını uzantısız adla gönderebiliyor; dosyayı kendimiz denetliyoruz
+            file = st.file_uploader(t("…ya da galeriden seç / telefonun kendi kamerasıyla çek (bu yolda çerçeve gösterilemez)"),
+                                    key=f"yukle_{n_y}")
+            up = cam or file
+            if up is not None:
+                uid = (getattr(up, "file_id", None) or getattr(up, "name", "kamera"), getattr(up, "size", 0))
+                if st.session_state.get("upload_id") != uid:
+                    st.session_state.upload_id = uid
+                    st.session_state.example = None
+                if not st.session_state.get("example"):
+                    try:
+                        img = ImageOps.exif_transpose(Image.open(up)).convert("RGB")
+                        source_name = uid[0]
+                    except Exception:
+                        img = None
+                        st.error(t("Bu dosya fotoğraf olarak açılamadı. JPG, PNG, WEBP veya HEIC bir fotoğraf seçin."))
+        with tab_ornek:
+            ex = sorted(p for p in EXAMPLES.glob("*") if p.suffix.lower() in C.IMG_EXTS) if EXAMPLES.exists() else []
+            if ex:
+                st.caption(t("Kampüste ve evde çektiğimiz gerçek atık fotoğrafları. Birini seçip sonucu görün."))
+                with st.container(key="galeri"):
+                    cols = st.columns(min(6, len(ex)))
+                    for i, p in enumerate(ex):
+                        col = cols[i % len(cols)]
+                        th = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+                        img_full(col, th.crop(frame_box(th)).resize((260, 260)))
+                        if col.button(t("Bunu dene"), key=f"ex{i}", use_container_width=True):
+                            st.session_state.example = str(p)
+                if st.session_state.get("example"):
+                    img = ImageOps.exif_transpose(Image.open(st.session_state.example)).convert("RGB")
+                    source_name = Path(st.session_state.example).name
+        with tab_qr:
+            url, local = page_url() if qr_sekmesi else (None, True)
+            q1, q2 = st.columns([1, 2])
+            if url:
+                png = qr_png(url)
+                if png:
+                    q1.image(png, width=200)
+                q2.markdown(f"**{t('Telefon kamerasıyla QR kodu okutun.')}**  \n" +
+                            (t("Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.") if local else
+                             t("Uygulama internette yayında; her ağdan ve mobil veriyle açılır.")))
+                q2.code(url, language=None)
+            elif qr_sekmesi:
+                q2.info(t("Sayfanın adresi bulunamadı."))
+
+        # ---------------- sonuç ----------------
+        if img is not None:
+            prob, dt, vek = predict(model, img)
+            k = int(prob.argmax())
+            cls = C.CLASSES[k]
+            color = C.BIN_COLORS[cls][1]
+            tc = "#14201a" if cls in KOYU_YAZI else "#ffffff"
+            key = foto_hash(img)  # içerik özeti: aynı adlı iki telefon fotoğrafı da ayrı sayılır
+            ornek = bool(st.session_state.get("example"))
+            if st.session_state.get("last") != key:
+                st.session_state.last = key
+                st.session_state.history.append(cls)
+                st.session_state.rated = False
+                st.session_state.atildi = None
+                st.session_state.kutu_ac = False
+                st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
+                st.session_state.tanit_mesaj = None
+                if st.session_state.user and not ornek:  # örnek fotoğraflar puan vermez
+                    try:
+                        puan_t, mesaj_t = oyun.tanit(depo, st.session_state.user["id"], cls, float(prob[k]), key, prob[k] < EMIN_ESIK)
+                    except Exception:
+                        puan_t, mesaj_t = 0, None
+                    if puan_t:
+                        st.session_state.tanit_mesaj = t("✨ +{p} puan: atığı tanıttın. Doğru kutuya atıp kutuyu doğrularsan +{q} puan daha.",
+                                                         p=puan_t, q=oyun.PUAN_ATIK)
+                        st.toast(t("+{p} puan", p=puan_t), icon="✨")
+                        if st.session_state.sayfa == "hesabim":
+                            st.rerun()  # Hesabım'daki sayılar hemen güncellensin
+                    elif mesaj_t:
+                        st.session_state.tanit_mesaj = t(mesaj_t)
+
+            st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
+            left, right = st.columns([1.05, 1])
+            conf = 100 * prob[k]
+            left.markdown(
+                f"""<div class="res" style="background:linear-gradient(135deg,{color},{color}dd);color:{tc}">
+                <div class="top"><div class="ic2">{ikon(SINIF_IKON[cls], 34)}</div><div><div class="t">{t("Atık türü")}</div>
+                <div class="c">{sinif_adi(cls)}</div></div></div>
+                <div class="k">{ikon("trash-2", 18)} {kutu_adi(cls)}</div><div class="tip">{t(BIN_INFO[cls][0])} {t(BIN_INFO[cls][1])}</div></div>
+                <div class="ring">{ring(conf, color if cls != 'metal' else '#8f949b', yuzde(conf, 0), t('güven'))}
+                {ring(min(100, 100 * dt / 2.0), '#2e8b3e', f'{1000 * dt:.0f} ms', t('tahmin süresi · hedef ≤ 2 sn'))}</div>""",
+                unsafe_allow_html=True)
+            second = int(np.argsort(-prob)[1])
+            if prob[k] < EMIN_ESIK:
+                left.markdown(f'<div class="warn">🤔 <b>{t("Model emin değil ({p}).", p=yuzde(conf, 0))}</b> '
+                              f'{t("İkinci olasılık: <b>{s}</b> ({p}).", s=sinif_adi(C.CLASSES[second]), p=yuzde(100 * prob[second], 0))} '
+                              f'{t("Atığı tek başına, flaşsız, iyi ışıkta ve çerçevenin ortasında tekrar çekin.")}</div>', unsafe_allow_html=True)
+            if st.session_state.get("tanit_mesaj"):
+                left.success(st.session_state.tanit_mesaj)
+            elif not st.session_state.user:
+                left.info(t("Hesap açarsan atığı tanıttığın için {p}, kutuya attığın için {q} puan kazanırsın.", p=oyun.PUAN_TANIT, q=oyun.PUAN_ATIK))
+            aksiyon = left.container()
+            if cls in PARCA_GORUNSUN:
+                left.markdown(f'<div class="prts"><h5>{ikon("wrench", 17)} {t("Atığın birden çok parçası var mı?")}</h5><div class="sub">'
+                              f'{t("Önce parçalarına ayırın, her parçayı kendi kutusuna atın.")}</div>' + parca_html() + '</div>', unsafe_allow_html=True)
+            left.markdown(f"<h4 style='margin:22px 0 6px;font-family:Outfit,system-ui,sans-serif;color:var(--ink)'>{t('Tüm sınıfların olasılığı')}</h4>" + bars(prob),
+                          unsafe_allow_html=True)
+            img_full(right, with_frame(img), caption=t("Model yalnızca çerçevenin içine bakar"))
+
+            user = st.session_state.user
+
+            # ---- kutuya at: puan yalnızca kutunun canlı çekilen fotoğrafı doğrulanınca (galeriden seçilemez)
+            with aksiyon.container(border=True):
+                if st.session_state.get("atildi"):
+                    st.success(st.session_state.atildi)
+                else:
+                    hedef = cls
+                    if prob[k] < EMIN_ESIK:
+                        hedef = st.selectbox(t("Model emin değil. Hangi kutuya atacaksın?"), C.CLASSES, index=k,
+                                             format_func=lambda c: f"{sinif_adi(c)} → {kutu_adi(c)}")
+                    ka = kutu_adi(hedef)
+                    st.markdown(f"**♻️ {t('Atığı {kutu}ya at, kutunun fotoğrafını çek', kutu=ka.lower())}**")
+                    kalan = oyun.KUTU_SURE_DK * 60 - (time.time() - st.session_state.atik_zaman)
+                    if kalan <= 0:
+                        st.warning(t("Kutu fotoğrafı için süre ({n} dk) doldu. Atığın fotoğrafını yeniden çek.", n=oyun.KUTU_SURE_DK))
+                    elif not st.session_state.kutu_ac:
+                        st.caption(t("Atığı kutuya attığın anda kutunun Ayrıştır QR etiketini (etiket yoksa kutunun kendisini) canlı çek: "
+                                     "+{p} puan. Galeriden fotoğraf seçilemez. {dk} dakika içinde çek.", p=oyun.PUAN_ATIK, dk=int(kalan // 60) + 1))
+                        if st.button(t("Kutunun fotoğrafını çek"), use_container_width=True, type="primary", icon=":material/qr_code_scanner:"):
+                            st.session_state.kutu_ac = True
+                            st.rerun()
+                    else:
+                        st.caption(t("Kutunun üzerindeki Ayrıştır QR etiketini yeşil karenin içine al ve çek. Etiket yoksa "
+                                     "kutunun kendisini çerçevele; yan yana birkaç kutu varsa yalnızca attığın kutuyu."))
+                        kf = st.camera_input(t("Kutunun fotoğrafı"), label_visibility="collapsed", key=f"kutu_{key}")
+                        if kf is not None:
+                            try:
+                                kimg = ImageOps.exif_transpose(Image.open(kf)).convert("RGB")
+                            except Exception:
+                                kimg = None
+                            if kimg is not None:
+                                kh = foto_hash(kimg)
+                                sonuc = st.session_state.kutu_sonuc.get((kh, hedef))
+                                if sonuc is None:
+                                    sonuc = kutu_dogrula(kimg, hedef)
+                                    st.session_state.kutu_sonuc[(kh, hedef)] = sonuc
+                                ok, mesaj, ayr = sonuc
+                                qr_id = ayr.get("qr_id")
+                                if not ok:
+                                    if mesaj.startswith("_tur_:"):
+                                        gor = mesaj.split(":", 1)[1]
+                                        mesaj = (t("Bu etiket bir {g}ya ait; atığın {h}ya gitmeli.", g=kutu_adi(gor).lower(), h=ka.lower()) if qr_id else
+                                                 t("Bu bir {g} gibi görünüyor; atığın {h}ya gitmeli. Doğru kutuya attıysan kutuyu ya da "
+                                                   "etiketini yakından tekrar çek.", g=kutu_adi(gor).lower(), h=ka.lower()))
+                                    else:
+                                        mesaj = t(mesaj)
+                                    st.error(mesaj)
+                                    st.caption(t("Tekrar çekmek için fotoğrafın altındaki “Yeniden çek” düğmesine bas."))
+                                else:
+                                    ozet = f"{key}:{kh}" + (f":q{qr_id}" if qr_id else "")
+                                    try:
+                                        if user:
+                                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), ozet, prob[k] < EMIN_ESIK, qr_id)
+                                            nasil = (t("QR etiketi okundu (kutu {id})", id=qr_id) if qr_id else t("Kutu fotoğrafla doğrulandı"))
+                                            st.session_state.atildi = t(hata) if hata else (
+                                                "✅ " + nasil + ": " + t("+{p} puan! Ağacın büyüyor 🌱 (gelişimini Hesabım sayfasında görebilirsin)", p=puan))
+                                            if puan:
+                                                st.toast(t("+{p} puan", p=puan), icon="🌱")
+                                                st.balloons()
+                                        elif key in st.session_state.anon_hash:
+                                            st.session_state.atildi = t("Bu atık zaten sayıldı; yeni bir atıkla devam et.")
+                                        elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
+                                            depo.atis_ekle(None, hedef, float(prob[k]), 0, ozet, prob[k] < EMIN_ESIK)
+                                            st.session_state.anon_atis += 1
+                                            st.session_state.anon_hash.add(key)
+                                            st.session_state.atildi = t("Kutu doğrulandı ✅ Atığın kampüs ormanına katkı sağladı 🌳 "
+                                                                        "Hesap açarsan kendi ağacını da büyütürsün.")
+                                        else:
+                                            st.session_state.atildi = t("Bu oturumda yeterince atık sayıldı, teşekkürler!")
+                                    except Exception:
+                                        st.session_state.atildi = t("Kayıt şu an yapılamadı; biraz sonra tekrar dene.")
+                                    st.session_state.kutu_ac = False
+                                    st.rerun()
+                        if st.button(t("Vazgeç"), key="kutu_vazgec"):
+                            st.session_state.kutu_ac = False
+                            st.rerun()
+
+            # ---- geri bildirim
+            with aksiyon.container(border=True):
+                durum = st.session_state.get("rated")
+                if not durum:
+                    st.markdown(f"**{t('Sonuç doğru mu?')}**")
+                    f1, f2 = st.columns(2)
+                    if f1.button(t("Doğru"), use_container_width=True, icon=":material/thumb_up:"):
+                        st.session_state.feedback.append(True)
+                        st.session_state.rated = "bitti"
+                        if user:
+                            try:
+                                depo.geri_bildirim_ekle(user["id"], cls, float(prob[k]), True, cls, None)
+                            except Exception:
+                                pass
+                        st.rerun()
+                    if f2.button(t("Yanlış"), use_container_width=True, icon=":material/thumb_down:"):
+                        st.session_state.feedback.append(False)
+                        st.session_state.rated = "yanlis" if user else "bitti"
+                        st.rerun()
+                    if not user:
+                        st.caption(t("Hesap açarsan geri bildirimin modeli geliştirmek için kaydedilir."))
+                elif durum == "yanlis":
+                    gercek = st.selectbox(t("Doğrusu hangisiydi?"), [c for c in C.CLASSES if c != cls], format_func=sinif_adi)
+                    izin = st.checkbox(t("Bu fotoğrafın, modeli geliştirmek için saklanmasına izin veriyorum (yüz, isim veya kişisel bilgi içermediğinden emin ol)."))
+                    if st.button(t("Gönder"), use_container_width=True):
+                        yol = None
+                        try:
+                            if izin:
+                                yol = depo.foto_yukle(foto_bayt(img), f"{gercek}/{key}.jpg")
+                            depo.geri_bildirim_ekle(user["id"], cls, float(prob[k]), False, gercek, yol)
+                        except Exception:
+                            pass
+                        st.session_state.rated = "bitti"
+                        st.rerun()
+                else:
+                    st.success(t("Geri bildirimin için teşekkürler!") + (" " + t("Kaydedildi, model geliştirilirken kullanılacak.") if user else ""))
+
+            if st.button(t("Yeni atık fotoğrafı"), use_container_width=True, key="yeni_atik", icon=":material/refresh:"):
+                st.session_state.yukle_no += 1
+                st.session_state.example = None
+                st.session_state.upload_id = None
+                st.session_state.kutu_ac = False
+                st.rerun()
+
+        if st.session_state.history:
+            hist, fb = st.session_state.history, st.session_state.feedback
+            pills = "".join(f'<span class="pill" style="border-color:{C.BIN_COLORS[c][1]}">{ikon(SINIF_IKON[c], 15)} '
+                            f'{sinif_adi(c)}: <b>{hist.count(c)}</b></span>' for c in C.CLASSES if hist.count(c))
+            acc = (" · " + t("geri bildirime göre doğru: <b>{a}/{b}</b>", a=sum(fb), b=len(fb))) if fb else ""
+            st.markdown(f'<div class="sess"><b>{t("Bu oturumda {n} atık sınıflandırıldı", n=len(hist))}{acc}</b>{pills}</div>',
+                        unsafe_allow_html=True)
 
 
 if st.query_params.get("yonetici") == "1":
@@ -879,241 +1146,7 @@ st.markdown(f"""<div class="stats">
 <div class="ttl">{t("Atığını <b>tanıt</b>")}</div>
 <p class="lead">{t("Atığı tek başına, yeşil karenin ortasına al. Model yalnızca bu kareye bakar.")}</p></div>""", unsafe_allow_html=True)
 
-# ---------------- deneme alanı ----------------
-img, source_name = None, None
-with st.container(key="dene"):
-    tab_cek, tab_ornek, tab_qr = st.tabs([f":material/photo_camera: {t('Fotoğraf çek / yükle')}", f":material/image: {t('Örnek atıklar')}",
-                                          f":material/smartphone: {t('Telefondan aç')}"])
-    with tab_cek:
-        n_y = st.session_state.yukle_no
-        cam = None
-        if not st.session_state.kamera_acik:
-            if st.button(t("Çerçeveli kamerayı aç (önerilen)"), type="primary", use_container_width=True, icon=":material/photo_camera:"):
-                st.session_state.kamera_acik = True
-                st.rerun()
-        else:
-            st.caption(t("Atığı yeşil karenin içine, tek başına al; model yalnızca bu kareye bakar. Tarayıcı bir kez kamera izni ister. "
-                         "Kamera açılmazsa: adres çubuğundaki kilit simgesi → İzinler → Kamera → İzin ver."))
-            cam = st.camera_input(t("Atığın fotoğrafını çekin"), label_visibility="collapsed", key=f"kamera_{n_y}")
-            if st.button(t("Kamerayı kapat"), key="kamera_kapat", icon=":material/videocam_off:"):
-                st.session_state.kamera_acik = False
-                st.rerun()
-        # type filtresi yok: Samsung Internet kamera fotoğrafını uzantısız adla gönderebiliyor; dosyayı kendimiz denetliyoruz
-        file = st.file_uploader(t("…ya da galeriden seç / telefonun kendi kamerasıyla çek (bu yolda çerçeve gösterilemez)"),
-                                key=f"yukle_{n_y}")
-        up = cam or file
-        if up is not None:
-            uid = (getattr(up, "file_id", None) or getattr(up, "name", "kamera"), getattr(up, "size", 0))
-            if st.session_state.get("upload_id") != uid:
-                st.session_state.upload_id = uid
-                st.session_state.example = None
-            if not st.session_state.get("example"):
-                try:
-                    img = ImageOps.exif_transpose(Image.open(up)).convert("RGB")
-                    source_name = uid[0]
-                except Exception:
-                    img = None
-                    st.error(t("Bu dosya fotoğraf olarak açılamadı. JPG, PNG, WEBP veya HEIC bir fotoğraf seçin."))
-    with tab_ornek:
-        ex = sorted(p for p in EXAMPLES.glob("*") if p.suffix.lower() in C.IMG_EXTS) if EXAMPLES.exists() else []
-        if ex:
-            st.caption(t("Kampüste ve evde çektiğimiz gerçek atık fotoğrafları. Birini seçip sonucu görün."))
-            with st.container(key="galeri"):
-                cols = st.columns(min(6, len(ex)))
-                for i, p in enumerate(ex):
-                    col = cols[i % len(cols)]
-                    th = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
-                    img_full(col, th.crop(frame_box(th)).resize((260, 260)))
-                    if col.button(t("Bunu dene"), key=f"ex{i}", use_container_width=True):
-                        st.session_state.example = str(p)
-            if st.session_state.get("example"):
-                img = ImageOps.exif_transpose(Image.open(st.session_state.example)).convert("RGB")
-                source_name = Path(st.session_state.example).name
-    with tab_qr:
-        url, local = page_url()
-        q1, q2 = st.columns([1, 2])
-        if url:
-            png = qr_png(url)
-            if png:
-                q1.image(png, width=200)
-            q2.markdown(f"**{t('Telefon kamerasıyla QR kodu okutun.')}**  \n" +
-                        (t("Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.") if local else
-                         t("Uygulama internette yayında; her ağdan ve mobil veriyle açılır.")))
-            q2.code(url, language=None)
-        else:
-            q2.info(t("Sayfanın adresi bulunamadı."))
-
-    # ---------------- sonuç ----------------
-    if img is not None:
-        prob, dt, vek = predict(model, img)
-        k = int(prob.argmax())
-        cls = C.CLASSES[k]
-        color = C.BIN_COLORS[cls][1]
-        tc = "#14201a" if cls in KOYU_YAZI else "#ffffff"
-        key = foto_hash(img)  # içerik özeti: aynı adlı iki telefon fotoğrafı da ayrı sayılır
-        if st.session_state.get("last") != key:
-            st.session_state.last = key
-            st.session_state.history.append(cls)
-            st.session_state.rated = False
-            st.session_state.atildi = None
-            st.session_state.kutu_ac = False
-            st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
-
-        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
-        left, right = st.columns([1.05, 1])
-        conf = 100 * prob[k]
-        left.markdown(
-            f"""<div class="res" style="background:linear-gradient(135deg,{color},{color}dd);color:{tc}">
-            <div class="top"><div class="ic2">{ikon(SINIF_IKON[cls], 34)}</div><div><div class="t">{t("Atık türü")}</div>
-            <div class="c">{sinif_adi(cls)}</div></div></div>
-            <div class="k">{ikon("trash-2", 18)} {kutu_adi(cls)}</div><div class="tip">{t(BIN_INFO[cls][0])} {t(BIN_INFO[cls][1])}</div></div>
-            <div class="ring">{ring(conf, color if cls != 'metal' else '#8f949b', yuzde(conf, 0), t('güven'))}
-            {ring(min(100, 100 * dt / 2.0), '#2e8b3e', f'{1000 * dt:.0f} ms', t('tahmin süresi · hedef ≤ 2 sn'))}</div>""",
-            unsafe_allow_html=True)
-        second = int(np.argsort(-prob)[1])
-        if prob[k] < EMIN_ESIK:
-            left.markdown(f'<div class="warn">🤔 <b>{t("Model emin değil ({p}).", p=yuzde(conf, 0))}</b> '
-                          f'{t("İkinci olasılık: <b>{s}</b> ({p}).", s=sinif_adi(C.CLASSES[second]), p=yuzde(100 * prob[second], 0))} '
-                          f'{t("Atığı tek başına, flaşsız, iyi ışıkta ve çerçevenin ortasında tekrar çekin.")}</div>', unsafe_allow_html=True)
-        aksiyon = left.container()
-        if cls in PARCA_GORUNSUN:
-            left.markdown(f'<div class="prts"><h5>{ikon("wrench", 17)} {t("Atığın birden çok parçası var mı?")}</h5><div class="sub">'
-                          f'{t("Önce parçalarına ayırın, her parçayı kendi kutusuna atın.")}</div>' + parca_html() + '</div>', unsafe_allow_html=True)
-        left.markdown(f"<h4 style='margin:22px 0 6px;font-family:Outfit,system-ui,sans-serif;color:var(--ink)'>{t('Tüm sınıfların olasılığı')}</h4>" + bars(prob),
-                      unsafe_allow_html=True)
-        img_full(right, with_frame(img), caption=t("Model yalnızca çerçevenin içine bakar"))
-
-        user = st.session_state.user
-
-        # ---- kutuya at: puan yalnızca kutunun canlı çekilen fotoğrafı doğrulanınca (galeriden seçilemez)
-        with aksiyon.container(border=True):
-            if st.session_state.get("atildi"):
-                st.success(st.session_state.atildi)
-            else:
-                hedef = cls
-                if prob[k] < EMIN_ESIK:
-                    hedef = st.selectbox(t("Model emin değil. Hangi kutuya atacaksın?"), C.CLASSES, index=k,
-                                         format_func=lambda c: f"{sinif_adi(c)} → {kutu_adi(c)}")
-                ka = kutu_adi(hedef)
-                st.markdown(f"**♻️ {t('Atığı {kutu}ya at, kutunun fotoğrafını çek', kutu=ka.lower())}**")
-                kalan = oyun.KUTU_SURE_DK * 60 - (time.time() - st.session_state.atik_zaman)
-                if kalan <= 0:
-                    st.warning(t("Kutu fotoğrafı için süre ({n} dk) doldu. Atığın fotoğrafını yeniden çek.", n=oyun.KUTU_SURE_DK))
-                elif not st.session_state.kutu_ac:
-                    st.caption(t("Puan, atığı attığın anda kutunun canlı çekilen fotoğrafıyla kazanılır; galeriden fotoğraf seçilemez. "
-                                 "Kutuda Ayrıştır QR etiketi varsa {p1}, yoksa {p2} puan. {dk} dakika içinde çek.",
-                                 p1=oyun.PUAN_ATIK, p2=oyun.PUAN_QRSIZ, dk=int(kalan // 60) + 1))
-                    if st.button(t("Kutunun fotoğrafını çek"), use_container_width=True, type="primary", icon=":material/qr_code_scanner:"):
-                        st.session_state.kutu_ac = True
-                        st.rerun()
-                else:
-                    st.caption(t("Kutunun üzerindeki Ayrıştır QR etiketini yeşil karenin içine al ve çek. Etiket yoksa "
-                                 "kutunun kendisini çerçevele; yan yana birkaç kutu varsa yalnızca attığın kutuyu."))
-                    kf = st.camera_input(t("Kutunun fotoğrafı"), label_visibility="collapsed", key=f"kutu_{key}")
-                    if kf is not None:
-                        try:
-                            kimg = ImageOps.exif_transpose(Image.open(kf)).convert("RGB")
-                        except Exception:
-                            kimg = None
-                        if kimg is not None:
-                            kh = foto_hash(kimg)
-                            sonuc = st.session_state.kutu_sonuc.get((kh, hedef))
-                            if sonuc is None:
-                                sonuc = kutu_dogrula(kimg, hedef)
-                                st.session_state.kutu_sonuc[(kh, hedef)] = sonuc
-                            ok, mesaj, ayr = sonuc
-                            qr_id = ayr.get("qr_id")
-                            if not ok:
-                                if mesaj.startswith("_tur_:"):
-                                    gor = mesaj.split(":", 1)[1]
-                                    mesaj = (t("Bu etiket bir {g}ya ait; atığın {h}ya gitmeli.", g=kutu_adi(gor).lower(), h=ka.lower()) if qr_id else
-                                             t("Bu bir {g} gibi görünüyor; atığın {h}ya gitmeli. Doğru kutuya attıysan kutuyu ya da "
-                                               "etiketini yakından tekrar çek.", g=kutu_adi(gor).lower(), h=ka.lower()))
-                                else:
-                                    mesaj = t(mesaj)
-                                st.error(mesaj)
-                                st.caption(t("Tekrar çekmek için fotoğrafın altındaki “Yeniden çek” düğmesine bas."))
-                            else:
-                                ozet = f"{key}:{kh}" + (f":q{qr_id}" if qr_id else "")
-                                try:
-                                    if user:
-                                        puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), ozet, prob[k] < EMIN_ESIK, qr_id)
-                                        nasil = (t("QR etiketi okundu (kutu {id})", id=qr_id) if qr_id else
-                                                 t("Kutu fotoğrafla doğrulandı (etiketli kutularda puan iki kat)"))
-                                        st.session_state.atildi = t(hata) if hata else (
-                                            "✅ " + nasil + ": " + t("+{p} puan! Ağacın büyüyor 🌱 (gelişimini Hesabım sayfasında görebilirsin)", p=puan))
-                                        if puan:
-                                            st.toast(t("+{p} puan", p=puan), icon="🌱")
-                                            st.balloons()
-                                    elif key in st.session_state.anon_hash:
-                                        st.session_state.atildi = t("Bu atık zaten sayıldı; yeni bir atıkla devam et.")
-                                    elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
-                                        depo.atis_ekle(None, hedef, float(prob[k]), 0, ozet, prob[k] < EMIN_ESIK)
-                                        st.session_state.anon_atis += 1
-                                        st.session_state.anon_hash.add(key)
-                                        st.session_state.atildi = t("Kutu doğrulandı ✅ Atığın kampüs ormanına katkı sağladı 🌳 "
-                                                                    "Hesap açarsan kendi ağacını da büyütürsün.")
-                                    else:
-                                        st.session_state.atildi = t("Bu oturumda yeterince atık sayıldı, teşekkürler!")
-                                except Exception:
-                                    st.session_state.atildi = t("Kayıt şu an yapılamadı; biraz sonra tekrar dene.")
-                                st.session_state.kutu_ac = False
-                                st.rerun()
-                    if st.button(t("Vazgeç"), key="kutu_vazgec"):
-                        st.session_state.kutu_ac = False
-                        st.rerun()
-
-        # ---- geri bildirim
-        with aksiyon.container(border=True):
-            durum = st.session_state.get("rated")
-            if not durum:
-                st.markdown(f"**{t('Sonuç doğru mu?')}**")
-                f1, f2 = st.columns(2)
-                if f1.button(t("Doğru"), use_container_width=True, icon=":material/thumb_up:"):
-                    st.session_state.feedback.append(True)
-                    st.session_state.rated = "bitti"
-                    if user:
-                        try:
-                            depo.geri_bildirim_ekle(user["id"], cls, float(prob[k]), True, cls, None)
-                        except Exception:
-                            pass
-                    st.rerun()
-                if f2.button(t("Yanlış"), use_container_width=True, icon=":material/thumb_down:"):
-                    st.session_state.feedback.append(False)
-                    st.session_state.rated = "yanlis" if user else "bitti"
-                    st.rerun()
-                if not user:
-                    st.caption(t("Hesap açarsan geri bildirimin modeli geliştirmek için kaydedilir."))
-            elif durum == "yanlis":
-                gercek = st.selectbox(t("Doğrusu hangisiydi?"), [c for c in C.CLASSES if c != cls], format_func=sinif_adi)
-                izin = st.checkbox(t("Bu fotoğrafın, modeli geliştirmek için saklanmasına izin veriyorum (yüz, isim veya kişisel bilgi içermediğinden emin ol)."))
-                if st.button(t("Gönder"), use_container_width=True):
-                    yol = None
-                    try:
-                        if izin:
-                            yol = depo.foto_yukle(foto_bayt(img), f"{gercek}/{key}.jpg")
-                        depo.geri_bildirim_ekle(user["id"], cls, float(prob[k]), False, gercek, yol)
-                    except Exception:
-                        pass
-                    st.session_state.rated = "bitti"
-                    st.rerun()
-            else:
-                st.success(t("Geri bildirimin için teşekkürler!") + (" " + t("Kaydedildi, model geliştirilirken kullanılacak.") if user else ""))
-
-        if st.button(t("Yeni atık fotoğrafı"), use_container_width=True, key="yeni_atik", icon=":material/refresh:"):
-            st.session_state.yukle_no += 1
-            st.session_state.example = None
-            st.session_state.upload_id = None
-            st.session_state.kutu_ac = False
-            st.rerun()
-
-    if st.session_state.history:
-        hist, fb = st.session_state.history, st.session_state.feedback
-        pills = "".join(f'<span class="pill" style="border-color:{C.BIN_COLORS[c][1]}">{ikon(SINIF_IKON[c], 15)} '
-                        f'{sinif_adi(c)}: <b>{hist.count(c)}</b></span>' for c in C.CLASSES if hist.count(c))
-        acc = (" · " + t("geri bildirime göre doğru: <b>{a}/{b}</b>", a=sum(fb), b=len(fb))) if fb else ""
-        st.markdown(f'<div class="sess"><b>{t("Bu oturumda {n} atık sınıflandırıldı", n=len(hist))}{acc}</b>{pills}</div>',
-                    unsafe_allow_html=True)
+deneme_alani()
 
 # ---------------- nasıl çalışır ----------------
 st.markdown(f"""<div class="sec" id="nasil"><div class="eyebrow">{t("Nasıl çalışır")}</div>
@@ -1128,7 +1161,7 @@ st.markdown(f"""<div class="sec" id="nasil"><div class="eyebrow">{t("Nasıl çal
 # ---------------- ağacım ----------------
 st.markdown(f"""<div class="sec" id="agacim" style="padding-bottom:14px"><div class="eyebrow">{t("Ağacım")}</div>
 <div class="ttl">{t("Attığın her atık <b>ağacını büyütür</b>")}</div>
-<p class="lead">{t("Hesap isteğe bağlı. Yalnızca bir takma ad ve 4 haneli PIN istenir; e-posta, ad-soyad ya da telefon tutulmaz. Puan, fotoğraf çekince değil atığı doğru kutuya atıp kutunun fotoğrafını canlı çektiğinde kazanılır.")}</p></div>""",
+<p class="lead">{t("Hesap isteğe bağlı. Yalnızca bir takma ad ve 4 haneli PIN istenir; e-posta, ad-soyad ya da telefon tutulmaz. Atığı tanıttığında {p} puan, doğru kutuya atıp kutunun QR etiketini ya da fotoğrafını canlı çektiğinde {q} puan kazanırsın.", p=oyun.PUAN_TANIT, q=oyun.PUAN_ATIK)}</p></div>""",
             unsafe_allow_html=True)
 user = st.session_state.user
 with st.container(key="agacim"):
@@ -1192,7 +1225,8 @@ with st.container(key="agacim"):
             ist = {"puan": 0, "adet": 0, "seri": 0}
         sv = oyun.seviye(ist["puan"])
         b1, b2 = st.columns([1.35, 1])
-        b1.markdown(f'<div style="max-width:620px">{oyun.sahne(user.get("tema") or "kampus", sv["no"], sv["oran"])}</div>', unsafe_allow_html=True)
+        tema_k = user.get("tema") if user.get("tema") in oyun.TEMALAR else "kampus"  # kaldırılan temalar kampüse döner
+        b1.markdown(f'<div style="max-width:620px">{oyun.sahne(tema_k, sv["no"], sv["oran"])}</div>', unsafe_allow_html=True)
         with b2:
             st.markdown(f"""<h3 style="margin:0;font-family:Outfit,system-ui,sans-serif;color:var(--ink)">{html.escape(user['nick'])} · {sv['emoji']} {seviye_adi(sv)}</h3>
 <div class="pb" style="margin-top:12px"><i style="width:{max(3, 100 * sv['oran']):.0f}%"></i></div>

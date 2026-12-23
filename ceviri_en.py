@@ -228,4 +228,18 @@ EN = {
  "100 atık attın": "You sorted 100 items", "İlk cam atığını attın": "You sorted your first glass item",
  "Beş türün hepsinden atık attın": "You used all five bins", "7 gün üst üste atık attın": "You sorted items 7 days in a row",
  "10 kez geri bildirim verdin": "You gave feedback 10 times",
+
+ # puan düzeni: tanıtma 5, kutuya atma 10
+ "✨ +{p} puan: atığı tanıttın. Doğru kutuya atıp kutuyu doğrularsan +{q} puan daha.": "✨ +{p} points for scanning the item. Put it in the right bin and verify the bin for +{q} more.",
+ "Hesap açarsan atığı tanıttığın için {p}, kutuya attığın için {q} puan kazanırsın.": "With an account you earn {p} points for scanning an item and {q} for putting it in the bin.",
+ "Atığı kutuya attığın anda kutunun Ayrıştır QR etiketini (etiket yoksa kutunun kendisini) canlı çek: +{p} puan. Galeriden fotoğraf seçilemez. {dk} dakika içinde çek.":
+     "Right after throwing, take a live photo of the bin's Ayrıştır QR label (or the bin itself if it has none): +{p} points. Gallery photos aren't accepted. Take it within {dk} minutes.",
+ "Kutu fotoğrafla doğrulandı": "Bin verified by photo",
+ "Hesap isteğe bağlı. Yalnızca bir takma ad ve 4 haneli PIN istenir; e-posta, ad-soyad ya da telefon tutulmaz. Atığı tanıttığında {p} puan, doğru kutuya atıp kutunun QR etiketini ya da fotoğrafını canlı çektiğinde {q} puan kazanırsın.":
+     "An account is optional: just a nickname and a 4-digit PIN; no e-mail, name or phone number is stored. You earn {p} points for scanning an item and {q} points for putting it in the right bin and photographing the bin's QR label (or the bin) live.",
+ "Ana sayfa": "Home", "tanıtılan atık": "items scanned", "kutuya atılan atık": "items binned", "Atık tanıt": "Scan an item",
+ "Atığını tanıt, <b>puanını topla</b>": "Scan your waste, <b>collect points</b>",
+ "Tanıttığın her atık {p} puan, doğru kutuya atıp doğruladığın her atık {q} puan.": "Every item you scan earns {p} points; every item you put in the right bin and verify earns {q}.",
+ "Bugünkü tanıtma puanı sınırına ulaştın; atığı kutuya atarak puan kazanmaya devam edebilirsin.": "You've reached today's limit for scanning points; you can keep earning by putting items in bins.",
+ "tanıtıldı": "scanned", "kutuya atıldı": "binned",
 }

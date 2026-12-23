@@ -31,12 +31,14 @@ FAKULTELER = [  # Mersin Üniversitesi (tanitim.mersin.edu.tr, 2026)
     "Su Ürünleri Fakültesi", "Tıp Fakültesi", "Turizm Fakültesi", "Yüksekokul / Meslek Yüksekokulu",
     "Personel", "Ziyaretçi",
 ]
-TEMALAR = {"kampus": "🏫 Kampüs", "orman": "🌲 Orman", "deniz": "🌊 Deniz", "bahar": "🌸 Bahar", "gece": "🌙 Kampüste gece"}
+TEMALAR = {"kampus": "🏫 Kampüs", "bahar": "🌸 Bahar", "gece": "🌙 Kampüste gece"}
 TEMA_KILIDI = {"bahar": 2, "gece": 3}  # tema -> açılması için gereken seviye no (Fidan, Ağaç)
 KUTU_SURE_DK = 10       # atığın fotoğrafından sonra kutu fotoğrafı için süre
 
-PUAN_ATIK = 10          # QR etiketli kutuya atılan her atık
-PUAN_QRSIZ = 5          # etiketi olmayan kutu (yalnızca fotoğrafla doğrulandı)
+PUAN_TANIT = 5          # atığı tanıtmak (fotoğrafını çekip sınıflandırmak); her fotoğraf bir kez
+PUAN_ATIK = 10          # atığın kutuya atıldığı doğrulandı (QR etiketi ya da kutunun fotoğrafı)
+PUAN_QRSIZ = PUAN_ATIK  # eski ad (uyumluluk)
+GUNLUK_TANIT = 20       # günde en fazla bu kadar tanıtma puanlanır (galeriden fotoğrafla puan toplanmasın)
 QR_BEKLEME_SN = 60      # aynı kişi aynı etiketli kutuyu en erken bu kadar saniye sonra yeniden kullanabilir
 PUAN_YENI_TUR = 5       # bir türü ilk kez atma bonusu
 SAATLIK_SINIR = 30      # kişi başı saatlik en fazla atık (hile önleme)
@@ -123,19 +125,27 @@ def _gun(ts: str) -> str:  # UTC zaman damgası -> İstanbul günü
     return t.astimezone(dt.timezone(dt.timedelta(hours=3))).date().isoformat()
 
 
-def _istatistik(atislar: list[dict], gb_sayisi: int) -> dict:
+def tanitma_mi(a: dict) -> bool:
+    """Tanıtma kaydı mı (foto_hash "t<özet>"), yoksa kutuya atış mı ("<atık>:<kutu>...")?"""
+    return (a.get("foto_hash") or "").startswith("t")
+
+
+def _istatistik(kayitlar: list[dict], gb_sayisi: int) -> dict:
+    atislar = [a for a in kayitlar if not tanitma_mi(a)]
+    tanitlar = [a for a in kayitlar if tanitma_mi(a)]
     tur = {c: 0 for c in ("plastik", "kagit_karton", "cam", "metal", "diger")}
     for a in atislar:
         tur[a["sinif"]] = tur.get(a["sinif"], 0) + 1
-    puan = sum(a["puan"] for a in atislar)
+    puan = sum(a["puan"] for a in kayitlar)
     gunler = [_gun(a["zaman"]) for a in atislar]
+    etkin = [_gun(a["zaman"]) for a in kayitlar]
     bugun = dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
     son14 = [(bugun - dt.timedelta(days=i)).isoformat() for i in range(13, -1, -1)]
     gunluk = [(g, gunler.count(g)) for g in son14]
-    son = sorted(atislar, key=lambda a: a["zaman"], reverse=True)[:6]
-    return {"puan": puan, "adet": len(atislar), "turler": tur, "seri": seri_hesapla(gunler),
+    son = sorted(kayitlar, key=lambda a: a["zaman"], reverse=True)[:8]
+    return {"puan": puan, "adet": len(atislar), "tanit": len(tanitlar), "turler": tur, "seri": seri_hesapla(etkin),
             "geri_bildirim": gb_sayisi, "gunluk": gunluk, "son": son,
-            "bugun": gunler.count(bugun.isoformat()), "hafta": sum(n for _, n in gunluk[-7:])}
+            "bugun": etkin.count(bugun.isoformat()), "hafta": sum(n for _, n in gunluk[-7:])}
 
 
 # ------------------------------------------------------------------ depolama
@@ -204,9 +214,10 @@ class SQLiteDepo:
 
     def topluluk(self):
         with self._baglan() as c:
-            toplam = c.execute("select count(*) from atislar").fetchone()[0]
+            toplam = c.execute("select count(*) from atislar where coalesce(foto_hash,'') not like 't%'").fetchone()[0]
             fak = [dict(r) for r in c.execute(
-                "select k.fakulte, sum(a.puan) puan, count(*) adet, count(distinct k.id) kisi from atislar a "
+                "select k.fakulte, sum(a.puan) puan, count(case when coalesce(a.foto_hash,'') not like 't%' then 1 end) adet, "
+                "count(distinct k.id) kisi from atislar a "
                 "join kullanicilar k on k.id=a.kullanici_id where k.fakulte is not null and k.fakulte!='' "
                 "group by k.fakulte order by puan desc")]
             lid = [dict(r) for r in c.execute(
@@ -338,12 +349,26 @@ def kutuya_at(depo, uid, sinif, guven, foto_hash, dusuk_guven, qr_id=None):
                dt.datetime.fromisoformat(a["zaman"].replace("Z", "+00:00")) > sinir for a in atis):
             return 0, "Bu kutuya az önce atık attın; bir dakika sonra yeni atıkla tekrar dene."
     bir_saat = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
-    son = [a for a in atis if dt.datetime.fromisoformat(a["zaman"].replace("Z", "+00:00")) > bir_saat]
+    atilan = [a for a in atis if not tanitma_mi(a)]
+    son = [a for a in atilan if dt.datetime.fromisoformat(a["zaman"].replace("Z", "+00:00")) > bir_saat]
     if len(son) >= SAATLIK_SINIR:
         return 0, f"Saatte en fazla {SAATLIK_SINIR} atık sayılıyor; biraz sonra devam et."
-    puan = (PUAN_ATIK if qr_id else PUAN_QRSIZ) + (PUAN_YENI_TUR if not any(a["sinif"] == sinif for a in atis) else 0)
+    puan = PUAN_ATIK + (PUAN_YENI_TUR if not any(a["sinif"] == sinif for a in atilan) else 0)
     depo.atis_ekle(uid, sinif, guven, puan, foto_hash, dusuk_guven)
     return puan, None
+
+
+def tanit(depo, uid, sinif, guven, foto_ozet, dusuk_guven):
+    """Atığı tanıtma puanı (her fotoğraf bir kez, günde en fazla GUNLUK_TANIT). Döner: (eklenen puan, mesaj)."""
+    atis = depo.atislar(uid)
+    kayit = "t" + foto_ozet
+    if any(a["foto_hash"] == kayit for a in atis):
+        return 0, None  # bu fotoğraf zaten puanlandı; sessizce geç
+    bugun = dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date().isoformat()
+    if sum(1 for a in atis if tanitma_mi(a) and _gun(a["zaman"]) == bugun) >= GUNLUK_TANIT:
+        return 0, "Bugünkü tanıtma puanı sınırına ulaştın; atığı kutuya atarak puan kazanmaya devam edebilirsin."
+    depo.atis_ekle(uid, sinif, guven, PUAN_TANIT, kayit, dusuk_guven)
+    return PUAN_TANIT, None
 
 
 # ------------------------------------------------------------------ sahneler (SVG)

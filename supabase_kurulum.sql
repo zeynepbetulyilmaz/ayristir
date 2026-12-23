@@ -45,9 +45,11 @@ alter table public.geri_bildirimler enable row level security;
 create or replace function public.ayristir_topluluk()
 returns json language sql stable security definer set search_path = public as $$
   select json_build_object(
-    'toplam', (select count(*) from atislar),
+    -- foto_hash 't...' ile başlayan kayıtlar "atığı tanıtma" puanıdır; kutuya atılan atık sayısına girmez
+    'toplam', (select count(*) from atislar where coalesce(foto_hash, '') not like 't%'),
     'fakulteler', (select coalesce(json_agg(t), '[]'::json) from (
-        select k.fakulte, sum(a.puan)::int as puan, count(*)::int as adet, count(distinct k.id)::int as kisi
+        select k.fakulte, sum(a.puan)::int as puan,
+               count(*) filter (where coalesce(a.foto_hash, '') not like 't%')::int as adet, count(distinct k.id)::int as kisi
         from atislar a join kullanicilar k on k.id = a.kullanici_id
         where k.fakulte is not null and k.fakulte <> ''
         group by k.fakulte order by puan desc) t),
