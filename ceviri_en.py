@@ -242,4 +242,5 @@ EN = {
  "Tanıttığın her atık {p} puan, doğru kutuya atıp doğruladığın her atık {q} puan.": "Every item you scan earns {p} points; every item you put in the right bin and verify earns {q}.",
  "Bugünkü tanıtma puanı sınırına ulaştın; atığı kutuya atarak puan kazanmaya devam edebilirsin.": "You've reached today's limit for scanning points; you can keep earning by putting items in bins.",
  "tanıtıldı": "scanned", "kutuya atıldı": "binned",
+ "Giriş yap / Hesap aç": "Log in / Sign up",
 }

@@ -110,7 +110,7 @@ HERO_CARDS = [("1_pet_sise", "plastik"), ("2_cay_kutusu", "kagit_karton"), ("4_s
 
 # ---------------- stil: açık ve koyu tema (cihaz ayarına göre) ----------------
 st.markdown("""
-<style>
+<style id="ayr-stil">
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap');
 :root{color-scheme:light dark;--deep:#0e5a3a;--g2:#2e8b3e;--g3:#7cc242;--acc:#0e5a3a;--bg:#ffffff;--card:#ffffff;--soft:#f3f7f2;
  --ink:#14201a;--mute:#5b6b62;--line:#e3e8e4;--nav:rgba(255,255,255,.92);--sh:rgba(14,90,58,.12);--trk:#eef2ef;
@@ -125,7 +125,7 @@ a,a:hover,.nav a,.hero a,.btn,.mcta{text-decoration:none!important}
 .ic{display:inline-block;vertical-align:-.18em;flex:none}
 /* menü */
 .nav{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:14px 118px 14px 4px;background:var(--nav);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  padding:14px 250px 14px 4px;background:var(--nav);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:10px;font:800 24px Outfit,system-ui,sans-serif;color:var(--acc)!important}
 .logo .mk{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;
   background:linear-gradient(135deg,var(--g2),var(--g3));box-shadow:0 6px 16px rgba(46,139,62,.35)}
@@ -134,9 +134,14 @@ a,a:hover,.nav a,.hero a,.btn,.mcta{text-decoration:none!important}
 .links a:hover{background:var(--soft)}
 .links a.cta{background:var(--g2);color:#fff!important}
 .links .who{color:var(--mute);font-weight:500;display:flex;gap:6px;align-items:center}
-@media(max-width:820px){.links a{display:none}.nav{padding-right:110px}}
+@media(max-width:820px){.links a{display:none}.nav{padding-right:225px}.logo{font-size:21px}}
 .block-container{position:relative}
-.st-key-dilbar{position:absolute!important;top:14px;right:18px;z-index:60;width:auto!important}
+/* görünmez kutular (betikler, stil, sabit düğme, sağ üst çubuk) sayfanın üstünde boşluk bırakmasın */
+[data-testid="stElementContainer"]:has(iframe),[data-testid="stElementContainer"]:has(style#ayr-stil),[data-testid="stElementContainer"]:has(.mcta){position:absolute!important;width:0!important;height:0!important;overflow:visible;margin:0}
+[data-testid="stLayoutWrapper"]:has(.st-key-dilbar){position:absolute!important;top:0;left:0;right:0;height:0;margin:0}
+.st-key-dilbar{position:absolute!important;top:12px;right:18px;z-index:60;width:auto!important}
+.st-key-dilbar .stButton>button{min-height:38px;padding:4px 14px}
+@media(max-width:820px){.st-key-dilbar{right:8px}.st-key-dilbar .stButton>button{padding:4px 10px;font-size:14px}}
 .st-key-dilbar [data-testid="stButtonGroup"]{background:var(--card);border-radius:999px;box-shadow:0 4px 14px var(--sh)}
 /* telefonda sabit "Atığını tanıt" düğmesi */
 .mcta{display:none}
@@ -564,32 +569,146 @@ def jeton_nick(jeton):
         return None
 
 
-def cerez(deger, gun):
-    components.html(f"""<script>window.parent.document.cookie = "ayr_oturum={deger}; max-age={int(gun * 86400)}; path=/; samesite=lax; secure";</script>""",
-                    height=0)
+SAYFA_P = "s"  # adresteki sayfa parametresi: yenileyince aynı sayfa açılsın
 
 
-if st.session_state.get("cerez_yaz"):
-    cerez(st.session_state.pop("cerez_yaz"), 30)
-if st.session_state.get("cerez_sil"):
-    st.session_state.pop("cerez_sil")
-    cerez("", 0)
-elif st.session_state.user is None and not st.session_state.get("cerez_denendi"):
-    st.session_state.cerez_denendi = True
-    try:
-        nick = jeton_nick(st.context.cookies.get("ayr_oturum", ""))
-        u = depo.kullanici(nick) if nick else None
-        if u:
-            st.session_state.user = u
-    except Exception:
-        pass
+def sayfa_ayarla(sayfa):
+    st.session_state.sayfa = sayfa
+    if sayfa == "hesabim":
+        st.query_params[SAYFA_P] = "hesabim"
+    elif SAYFA_P in st.query_params:
+        del st.query_params[SAYFA_P]
+
+
+# Oturumu hatırlama: imzalı anahtar tarayıcının yerel belleğinde durur (Streamlit Cloud çerezleri uygulamaya iletmiyor).
+# Sayfa yenilenince betik anahtarı bir kez adrese ekler (?oturum=...), sunucu doğrular ve adresten hemen siler.
+_tok = st.query_params.get("oturum")
+if _tok:
+    del st.query_params["oturum"]
+    if st.session_state.user is None:
+        try:
+            _n = jeton_nick(_tok)
+            _u = depo.kullanici(_n) if _n else None
+        except Exception:
+            _u = None
+        if _u:
+            st.session_state.user = _u
+        else:
+            st.session_state.jeton_sil = True
+if "sayfa_ilk" not in st.session_state:  # yeni oturum: sayfa adresten
+    st.session_state.sayfa_ilk = True
+    if st.query_params.get(SAYFA_P) == "hesabim":
+        st.session_state.sayfa = "hesabim"
+# Sayfanın kendisinde (bileşen kutusunun dışında) çalışan kod: kutunun içi sandbox'lı olduğu için sayfayı yenileyemiyor
+# ve zamanlayıcıları kutu yeniden çizilince ölüyor. Kod bir kez sayfaya eklenir; her çalıştırmada durum güncellenir.
+_SAYFA_KODU = r"""
+(function () {
+  const W = window, LS = W.localStorage, SS = W.sessionStorage;
+  const M = () => W.document.querySelector('[data-testid="stMain"]');
+  W.__ayrKontrol = function () {
+    const d = W.__ayrDurum || {};
+    try {
+      if (d.yaz) LS.setItem("ayr_oturum", d.yaz);
+      if (d.sil) LS.removeItem("ayr_oturum");
+      d.yaz = null; d.sil = false;
+      const tok = LS.getItem("ayr_oturum"), u = new URL(W.location.href);
+      if (!d.girisli && tok && !u.searchParams.has("oturum") && !SS.getItem("ayr_denendi")) {
+        SS.setItem("ayr_denendi", "1");             // her sekmede bir kez dene (geçersizse döngü olmasın)
+        u.searchParams.set("oturum", tok);
+        if (SS.getItem("ayr_sayfa") === "hesabim") u.searchParams.set("s", "hesabim");
+        W.__ayrYonlendi = true;
+        W.location.replace(u.toString());
+        return;
+      }
+      if (d.girisli) SS.removeItem("ayr_denendi");
+      SS.setItem("ayr_sayfa", d.sayfa || "ana");
+      if (!W.__ayrKaydirBasladi) {                 // kaydırma konumunu bir kez geri getir
+        W.__ayrKaydirBasladi = true;
+        const hedef = parseInt(SS.getItem("ayr_kaydir_" + (d.sayfa || "ana")) || "0"), bas = Date.now();
+        const dene = () => { const m = M(); if (!m) return setTimeout(dene, 200);
+          if (hedef > 0 && m.scrollHeight < hedef + m.clientHeight && Date.now() - bas < 8000) return setTimeout(dene, 250);
+          if (hedef > 0) m.scrollTo({ top: hedef });
+          W.__ayrKaydirHazir = true; };
+        dene();
+      }
+    } catch (e) {}
+  };
+  setInterval(() => { const m = M();
+    if (m && W.__ayrKaydirHazir && !W.__ayrYonlendi) SS.setItem("ayr_kaydir_" + (SS.getItem("ayr_sayfa") || "ana"), String(Math.round(m.scrollTop))); }, 600);
+})();
+"""
+components.html(f"""<script>
+const W = window.parent;
+W.__ayrDurum = {{ girisli: {json.dumps(bool(st.session_state.user))}, sayfa: {json.dumps(st.session_state.sayfa)},
+  yaz: {json.dumps(st.session_state.pop("jeton_yaz", None))}, sil: {json.dumps(bool(st.session_state.pop("jeton_sil", False)))} }};
+if (!W.__ayrKontrol) {{ const sc = W.document.createElement("script"); sc.textContent = {json.dumps(_SAYFA_KODU)}; W.document.head.appendChild(sc); }}
+W.__ayrKontrol && W.__ayrKontrol();
+</script>""", height=0)
+
+
+def giris_basarili(u, hatirla):
+    st.session_state.user = u
+    st.session_state.giris_hata = 0
+    st.session_state.hosgeldin = True
+    if hatirla:
+        st.session_state.jeton_yaz = oturum_jetonu(u["nick"])
+    sayfa_ayarla("hesabim")
+    st.rerun()
 
 
 def cikis():
     st.session_state.user = None
-    st.session_state.sayfa = "ana"
-    st.session_state.cerez_sil = True
+    st.session_state.jeton_sil = True
+    sayfa_ayarla("ana")
     st.rerun()
+
+
+def giris_paneli(on):
+    """Giriş / hesap açma formları. on: form anahtarı öneki (üstteki pencere ve Ağacım bölümü ayrı)."""
+    t_giris, t_hesap = st.tabs([t("Giriş yap"), t("Hesap aç")])
+    with t_giris:
+        if st.session_state.giris_hata >= 5:
+            st.error(t("Çok fazla hatalı deneme. Sayfayı yenileyip biraz sonra tekrar dene."))
+        else:
+            with st.form(f"giris_{on}"):
+                n = st.text_input(t("Takma ad"))
+                pn = st.text_input(t("PIN"), type="password", max_chars=4)
+                hatirla = st.checkbox(t("Bu cihazda beni hatırla (30 gün)"), value=True,
+                                      help=t("Ortak kullanılan bir bilgisayardaysan işaretleme."))
+                if st.form_submit_button(t("Giriş yap"), use_container_width=True, type="primary"):
+                    try:
+                        u = oyun.giris(depo, n.strip(), pn.strip())
+                    except Exception:
+                        u = None
+                    if u:
+                        giris_basarili(u, hatirla)
+                    st.session_state.giris_hata += 1
+                    time.sleep(1)
+                    st.error(t("Takma ad ya da PIN hatalı."))
+    with t_hesap:
+        with st.form(f"hesap_{on}"):
+            n = st.text_input(t("Takma ad"), help=t("3–20 karakter; harf, rakam ve _ . Gerçek adını kullanma."))
+            pn = st.text_input(t("4 haneli PIN"), type="password", max_chars=4)
+            fk = st.selectbox(t("Fakülten (isteğe bağlı)"), ["—"] + oyun.FAKULTELER, format_func=lambda f: f if f == "—" else t(f))
+            ok = st.checkbox(t("Takma adımın kampüs ormanı sıralamasında görünmesini kabul ediyorum."))
+            if st.form_submit_button(t("Hesap aç"), use_container_width=True, type="primary"):
+                if not ok:
+                    st.error(t("Devam etmek için sıralama onayını işaretle."))
+                else:
+                    try:
+                        u, hata = oyun.hesap_ac(depo, n.strip(), pn.strip(), None if fk == "—" else fk)
+                    except Exception:
+                        u, hata = None, "Hesap şu an açılamadı; biraz sonra tekrar dene."
+                    if hata:
+                        st.error(t(hata))
+                    else:
+                        giris_basarili(u, True)
+        st.caption(t("PIN'ini unutursan geri alınamaz; yeni bir takma adla hesap açabilirsin."))
+
+
+@st.dialog(t("Giriş yap / Hesap aç"))
+def giris_penceresi():
+    giris_paneli("ust")
 
 
 def selam():
@@ -613,9 +732,16 @@ def _dil_degisti():
         st.query_params["lang"] = st.session_state.dil
 
 
-with st.container(key="dilbar"):
+with st.container(key="dilbar", horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+    if not st.session_state.user:
+        if st.button(t("Giriş yap"), key="ust_giris", icon=":material/login:", type="primary"):
+            giris_penceresi()
+    elif st.session_state.sayfa != "hesabim" and st.query_params.get("yonetici") != "1":
+        if st.button(t("Hesabım"), key="ust_hesap", icon=":material/park:", type="primary"):
+            sayfa_ayarla("hesabim")
+            st.rerun()
     st.segmented_control("Dil / Language", list(DILLER.values()), default=DILLER[st.session_state.dil], key="dil_sec",
-                         on_change=_dil_degisti, label_visibility="collapsed")
+                         on_change=_dil_degisti, label_visibility="collapsed", width="content")
 
 
 def nav(sag_html):
@@ -726,7 +852,7 @@ def hesap_sayfasi(user):
     nav(f'<span class="who">{ikon("user", 18)} {t("Hesabım")} · {html.escape(user["nick"])}</span>')
     b1, _, b3 = st.columns([1.3, 1, 1])
     if b1.button(t("Ana sayfa"), use_container_width=True, icon=":material/home:"):
-        st.session_state.sayfa = "ana"
+        sayfa_ayarla("ana")
         st.rerun()
     if b3.button(t("Çıkış yap"), use_container_width=True, icon=":material/logout:"):
         cikis()
@@ -1113,12 +1239,8 @@ if _k:
 
 if st.session_state.user:
     with st.container(key="ustbar"):
-        u1, u2 = st.columns([2.2, 1], vertical_alignment="center")
-        u1.markdown(t("👋 {selam}, **{nick}**. Atığını at, sonra gelişimini Hesabım sayfasında gör.", selam=selam(),
+        st.markdown(t("👋 {selam}, **{nick}**. Atığını at, sonra gelişimini Hesabım sayfasında gör.", selam=selam(),
                       nick=html.escape(st.session_state.user["nick"])))
-        if u2.button(t("Hesabım"), use_container_width=True, type="primary", key="ust_hesabim", icon=":material/park:"):
-            st.session_state.sayfa = "hesabim"
-            st.rerun()
 
 cards = ""
 for f, c in HERO_CARDS:
@@ -1170,54 +1292,7 @@ with st.container(key="agacim"):
         a1.markdown(f'<div style="max-width:560px">{oyun.sahne("kampus", 3, 0.4)}</div>', unsafe_allow_html=True)
         a1.caption(t("Örnek: 250 puanla kampüste bir ağaç. 2000 puanda bir ekosisteme dönüşür. Sahne mevsime göre değişir."))
         with a2:
-            t_giris, t_hesap = st.tabs([t("Giriş yap"), t("Hesap aç")])
-            with t_giris:
-                if st.session_state.giris_hata >= 5:
-                    st.error(t("Çok fazla hatalı deneme. Sayfayı yenileyip biraz sonra tekrar dene."))
-                else:
-                    with st.form("giris"):
-                        n = st.text_input(t("Takma ad"))
-                        pn = st.text_input(t("PIN"), type="password", max_chars=4)
-                        hatirla = st.checkbox(t("Bu cihazda beni hatırla (30 gün)"), value=True,
-                                              help=t("Ortak kullanılan bir bilgisayardaysan işaretleme."))
-                        if st.form_submit_button(t("Giriş yap"), use_container_width=True, type="primary"):
-                            try:
-                                u = oyun.giris(depo, n.strip(), pn.strip())
-                            except Exception:
-                                u = None
-                            if u:
-                                st.session_state.user = u
-                                st.session_state.giris_hata = 0
-                                st.session_state.sayfa, st.session_state.hosgeldin = "hesabim", True
-                                if hatirla:
-                                    st.session_state.cerez_yaz = oturum_jetonu(u["nick"])
-                                st.rerun()
-                            else:
-                                st.session_state.giris_hata += 1
-                                time.sleep(1)
-                                st.error(t("Takma ad ya da PIN hatalı."))
-            with t_hesap:
-                with st.form("hesap"):
-                    n = st.text_input(t("Takma ad"), help=t("3–20 karakter; harf, rakam ve _ . Gerçek adını kullanma."))
-                    pn = st.text_input(t("4 haneli PIN"), type="password", max_chars=4)
-                    fk = st.selectbox(t("Fakülten (isteğe bağlı)"), ["—"] + oyun.FAKULTELER, format_func=lambda f: f if f == "—" else t(f))
-                    ok = st.checkbox(t("Takma adımın kampüs ormanı sıralamasında görünmesini kabul ediyorum."))
-                    if st.form_submit_button(t("Hesap aç"), use_container_width=True, type="primary"):
-                        if not ok:
-                            st.error(t("Devam etmek için sıralama onayını işaretle."))
-                        else:
-                            try:
-                                u, hata = oyun.hesap_ac(depo, n.strip(), pn.strip(), None if fk == "—" else fk)
-                            except Exception:
-                                u, hata = None, "Hesap şu an açılamadı; biraz sonra tekrar dene."
-                            if hata:
-                                st.error(t(hata))
-                            else:
-                                st.session_state.user = u
-                                st.session_state.sayfa, st.session_state.hosgeldin = "hesabim", True
-                                st.session_state.cerez_yaz = oturum_jetonu(u["nick"])
-                                st.rerun()
-                st.caption(t("PIN'ini unutursan geri alınamaz; yeni bir takma adla hesap açabilirsin."))
+            giris_paneli("alt")
     else:
         try:
             ist = oyun.istatistik(depo, user["id"])
@@ -1233,7 +1308,7 @@ with st.container(key="agacim"):
 <div class="mini"><div><b>{ist['puan']}</b><span>{t("puan")}</span></div><div><b>{ist['adet']}</b><span>{t("atık")}</span></div>
 <div><b>{ist['seri']}</b><span>{t("gün üst üste")}</span></div></div>""", unsafe_allow_html=True)
             if st.button(t("Hesabım: gelişimim, temalar, fakültem"), use_container_width=True, type="primary", key="agac_hesabim", icon=":material/park:"):
-                st.session_state.sayfa = "hesabim"
+                sayfa_ayarla("hesabim")
                 st.rerun()
             if st.button(t("Çıkış yap"), key="agac_cikis", icon=":material/logout:"):
                 cikis()
