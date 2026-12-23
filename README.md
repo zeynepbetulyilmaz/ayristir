@@ -34,8 +34,28 @@ Fotoğraflar sunucuda saklanmaz; giriş gerekmez.
 
 ## Hesap ve oyunlaştırma (isteğe bağlı)
 - Takma ad + 4 haneli PIN ile hesap (kişisel veri yok), isteğe bağlı fakülte.
-- Puan, sonuçtan sonra **"kutuya attım"** onayıyla kazanılır; aynı fotoğraf iki kez sayılmaz, saatte en fazla 30 atık.
-- Seviyeler: Tohum → Filiz → Fidan → Ağaç → Koru → Orman → Ekosistem; temalar: kampüs, orman, deniz; 8 rozet.
+- Puan, atığı attığı anda **kutunun canlı kamerayla çekilen fotoğrafı** doğrulanınca kazanılır (galeriden seçilemez, 10 dakika süre).
+  Doğrulama CLIP ile yapılır: kutu var mı, türü atığın kutusuyla uyuşuyor mu, ekran/basılı fotoğraf mı, atığın kendi fotoğrafı mı.
+  Eşikler henüz gerçek kampüs kutusu fotoğraflarıyla ayarlanmadı (ilk sürüm). Aynı atık ya da aynı kutu fotoğrafı iki kez sayılmaz,
+  saatte en fazla 30 atık. Kutu fotoğrafları saklanmaz, yalnızca özet (hash) tutulur.
+- Hesabım sayfası: karşılama, seviye ve tema (kampüs, orman, deniz; Fidan'da 🌸 Bahar, Ağaç'ta 🌙 Kampüste gece açılır),
+  son 14 günün grafiği, kutulara göre dağılım, rozetler, son atıklar ve fakültenin yarıştaki durumu (sıra, puan, katkı payı, fakülte ormanı).
+- "Bu cihazda beni hatırla": imzalı oturum çerezi (30 gün); PIN saklanmaz.
+
+## QR kutu etiketleri
+Kampüs kutularına yapıştırılan QR etiketleri kutunun türünü kesin bildirir. Atığın fotoğrafından sonra etiket,
+uygulamanın kamerasıyla çekilir: tür atığın kutusuyla aynıysa **10 puan** (etiketsiz kutuda fotoğraf doğrulamasıyla 5 puan).
+Kod, kutu kimliği + tür + imzadan oluşur (`kutu_qr.py`); imza gizli anahtarla atıldığı için etiket tahminle üretilemez.
+Telefonun ekranında gösterilen etiket reddedilir, aynı kişi aynı kutuyu en erken 1 dakika sonra yeniden kullanabilir.
+
+Kurulum (Streamlit Cloud → uygulama → Settings → Secrets):
+```
+KUTU_SIRRI = "en az 30 karakterlik, rastgele, kimseyle paylaşılmayan bir metin"
+YONETICI_PIN = "yalnızca senin bildiğin bir PIN"
+```
+Etiket üretmek için: `https://ayristir.streamlit.app/?yonetici=1` → PIN → tür, konum, adet → PDF'i indir, A4'e bas, kes, yapıştır.
+KUTU_SIRRI değişirse eski etiketler geçersiz olur.
+- Seviyeler: Tohum → Filiz → Fidan → Ağaç → Koru → Orman → Ekosistem; 8 rozet.
 - Kampüs ormanı: herkesin attığı her 10 atık bir ağaç; fakülteler yarışı ve ilk 10.
 - Hesabı olanların "sonuç yanlış" geri bildirimleri (izin verilirse fotoğrafıyla) yeni eğitim verisi adayı olarak saklanır.
 - Kalıcı kayıt için Supabase: bkz. `SUPABASE_KURULUM.md`. Bağlanmazsa geçici SQLite ile çalışır.

@@ -111,6 +111,11 @@ class Siniflandirici:
         k = np.load(kafa_yolu)
         self.W, self.b, self.T, self.alfa = k["W"], k["b"], k["T"], float(k["alfa"])
         self.siniflar = [str(s) for s in k["siniflar"]]
+        km = Path(kafa_yolu).with_name("kutu_metin.npz")  # kutu doğrulama metin vektörleri (src/kutu_metin.py)
+        self.kutu_gruplar, self.kutu_T = (None, None)
+        if km.exists():
+            z = np.load(km)
+            self.kutu_gruplar, self.kutu_T = [str(g) for g in z["gruplar"]], z["T"]
 
     @torch.no_grad()
     def _ileri(self, x):
@@ -128,9 +133,54 @@ class Siniflandirici:
         a = (np.asarray(img, np.float32) / 255.0 - MEAN) / STD
         return torch.from_numpy(a.transpose(2, 0, 1).copy())[None]
 
-    def olasilik(self, img):
+    def vektor(self, img):
         v = self._ileri(self.on_isle(img.convert("RGB")))
-        v = v / (np.linalg.norm(v) + 1e-8)
-        def sm(z):
-            z = z - z.max(); e = np.exp(z); return e / e.sum()
-        return (1 - self.alfa) * sm(self.W @ v + self.b) + self.alfa * sm(100.0 * self.T @ v)
+        return v / (np.linalg.norm(v) + 1e-8)
+
+    @staticmethod
+    def _sm(z):
+        z = z - z.max(); e = np.exp(z); return e / e.sum()
+
+    def olasilik(self, img, v=None):
+        v = self.vektor(img) if v is None else v
+        return (1 - self.alfa) * self._sm(self.W @ v + self.b) + self.alfa * self._sm(100.0 * self.T @ v)
+
+    # Kutu doğrulama eşikleri. Gerçek kampüs kutusu fotoğraflarıyla ayarlanmadı (bkz. README); ilk sürüm.
+    KUTU_ESIK = 0.6       # kutu gruplarının toplam olasılığı en az bu kadar
+    TUR_PAYI = 0.4        # hedef kutu türünün, kutu olasılığı içindeki payı
+    EKRAN_ESIK = 0.25     # ekran/basılı fotoğraf olasılığı bunu aşarsa reddet
+    BENZER_ESIK = 0.80    # kutu fotoğrafı atığın fotoğrafına bu kadar benziyorsa reddet
+
+    def qr_ekranda_mi(self, img):
+        """QR etiketi bir telefon/bilgisayar ekranında mı (1) yoksa bir kutunun üzerinde mi (0)?"""
+        if self.kutu_T is None or "q_ekran" not in self.kutu_gruplar:
+            return 0.0
+        i = [self.kutu_gruplar.index("q_ekran"), self.kutu_gruplar.index("q_etiket")]
+        return float(self._sm(100.0 * self.kutu_T[i] @ self.vektor(img))[0])
+
+    def kutu_kontrol(self, img, hedef, atik_vektor=None):
+        """Canlı çekilen kutu fotoğrafı, atığın gitmesi gereken kutuya mı ait?
+        Döner: (kabul, mesaj, ayrıntı). Model yalnızca çerçevenin içine bakar (kare, ortadan)."""
+        if self.kutu_T is None:
+            return True, "", {}
+        v = self.vektor(img)
+        gr = [x for x in self.kutu_gruplar if not x.startswith("q_")]  # q_: yalnızca QR ekran denetimi
+        P = self._sm(100.0 * self.kutu_T[[self.kutu_gruplar.index(x) for x in gr]] @ v)
+        g = dict(zip(gr, P.round(4).tolist()))
+        kutular = [x for x in gr if not x.startswith("x_")]
+        kutu = sum(g[x] for x in kutular)
+        en = max(kutular, key=g.get)
+        ayr = {"skorlar": g, "kutu": round(kutu, 3), "en_olasi": en}
+        if atik_vektor is not None:
+            ayr["atik_benzerlik"] = round(float(v @ atik_vektor), 3)
+            if ayr["atik_benzerlik"] >= self.BENZER_ESIK:
+                return False, "Bu fotoğraf atığın kendisine çok benziyor. Atığı attığın kutuyu çek.", ayr
+        if g.get("x_ekran", 0) >= self.EKRAN_ESIK:
+            return False, "Ekran ya da basılı bir fotoğraf gibi görünüyor. Kutunun kendisini canlı çek.", ayr
+        if kutu < self.KUTU_ESIK or gr[int(P.argmax())].startswith("x_"):
+            return False, "Fotoğrafta atık kutusu göremedim. Kutuyu yeşil karenin içine alıp tekrar çek.", ayr
+        gri = {"metal", "diger"}  # açık gri ve koyu gri kutular ışığa göre karışabiliyor
+        if en == hedef or g[hedef] / kutu >= self.TUR_PAYI or {en, hedef} <= gri:
+            return True, "", ayr
+        return False, f"_tur_:{en}", ayr  # arayüz kutu adını Türkçe yazar
+

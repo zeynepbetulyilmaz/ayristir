@@ -8,12 +8,16 @@ Akış: fotoğraf -> EXIF yönü düzeltilir -> ortadan kare kırpılır (çerç
       -> 5 sınıf olasılığı -> Sıfır Atık kutu rengi.  (Önceki sürüm: MobileNetV2, bkz. README)
 """
 import base64
+import datetime
 import hashlib
+import hmac
+import html
 import io
 import json
 import os
 import socket
 import time
+import urllib.parse
 from pathlib import Path
 
 import numpy as np  # noqa: E402
@@ -30,6 +34,7 @@ except ImportError:
 
 import clip_model  # noqa: E402
 import config as C  # noqa: E402
+import kutu_qr  # noqa: E402
 import oyun  # noqa: E402
 
 APP_NAME = "Ayrıştır"
@@ -257,9 +262,41 @@ box-shadow:0 0 0 9999px rgba(0,0,0,.38);pointer-events:none;z-index:2}}
 @keyframes grow{{from{{width:0}}}}
 @keyframes arc{{from{{stroke-dasharray:0 100}}}}
 @keyframes bob{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-6px)}}}}
+/* hesabım sayfası */
+.wel{{position:relative;border-radius:28px;overflow:hidden;margin:18px 0 0;padding:34px clamp(22px,4vw,48px);color:#fff;
+  background:radial-gradient(circle at 90% 10%,rgba(124,194,66,.45),transparent 45%),linear-gradient(120deg,#0b3d28,#0e5a3a 55%,#2e8b3e);animation:up .7s ease both}}
+.wel h1{{font-size:clamp(30px,4.4vw,48px)!important;color:#fff!important;margin:0 0 8px!important;padding:0!important;font-weight:800!important}}
+.wel p{{margin:0;font-size:17px;opacity:.93;max-width:720px}}
+.wel .el{{display:inline-block;animation:wave 1.6s ease-in-out 2;transform-origin:70% 70%}}
+@keyframes wave{{0%,100%{{transform:rotate(0)}}25%{{transform:rotate(18deg)}}50%{{transform:rotate(-8deg)}}75%{{transform:rotate(14deg)}}}}
+.wel .cf{{position:absolute;width:8px;height:14px;border-radius:2px;top:-20px;animation:cf 3.2s ease-in 1 both}}
+@keyframes cf{{to{{transform:translateY(260px) rotate(540deg);opacity:0}}}}
+.wel .chip{{display:inline-block;margin:14px 8px 0 0;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.16);font-size:14px;font-weight:600}}
+.kpi{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}}
+.kpi div{{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 8px 22px rgba(14,90,58,.07);animation:up .6s ease both}}
+.kpi b{{display:block;font:700 28px Outfit,system-ui,sans-serif;color:var(--g1)}}
+.kpi span{{color:var(--mute);font-size:13.5px}}
+@media(max-width:720px){{.kpi{{grid-template-columns:repeat(2,1fr)}}}}
+.hb{{background:#fff;border:1px solid var(--line);border-radius:24px;padding:20px 22px;margin-top:16px}}
+.hb h4{{font:600 19px Outfit,system-ui,sans-serif;margin:0 0 4px}}
+.hb .sub{{color:var(--mute);font-size:14px;margin-bottom:10px}}
+.ak{{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}}
+.ak:last-child{{border:0}}
+.ak span{{color:var(--mute);font-size:13.5px}}
+.st-key-ustbar{{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:6px 12px;margin-top:10px}}
+.st-key-ustbar p{{margin:0}}
 @media(prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
 </style>
 """, unsafe_allow_html=True)
+
+
+# Kamera görüntüsüne çerçeve: kısa kenarın %80'i (modelin baktığı kare, CROP). Video boyutunu ölçüp CSS değişkenine yazar.
+components.html(f"""<script>
+const D = window.parent.document;
+setInterval(() => D.querySelectorAll('[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img')
+  .forEach(v => {{ const r = v.getBoundingClientRect();
+    if (r.width && r.height) v.parentElement.style.setProperty('--ayrk', ({CROP} * Math.min(r.width, r.height)) + 'px'); }}), 400);
+</script>""", height=0)
 
 
 def img_full(target, img, caption=None):
@@ -299,8 +336,9 @@ def predict(model, img):
     crop = img.crop(frame_box(img))
     crop.thumbnail((960, 960))  # eğitimdeki ölçekle uyumlu; büyük fotoğrafta yeniden boyutlandırmayı hızlandırır
     t = time.perf_counter()
-    prob = model.olasilik(crop)
-    return prob, time.perf_counter() - t
+    v = model.vektor(crop)
+    prob = model.olasilik(crop, v)
+    return prob, time.perf_counter() - t, v
 
 
 def with_frame(img):
@@ -385,14 +423,37 @@ def get_depo():
 
 
 model, model_name = load_model()
+KUTU_ANAHTAR = kutu_qr.anahtar(st.secrets)  # QR etiket imzası; Streamlit Secrets: KUTU_SIRRI
 card = model_card()
 depo = get_depo()
-for k, v in (("history", []), ("feedback", []), ("user", None), ("giris_hata", 0), ("anon_atis", 0)):
+for k, v in (("history", []), ("feedback", []), ("user", None), ("giris_hata", 0), ("anon_atis", 0), ("sayfa", "ana"),
+             ("yukle_no", 0), ("kamera_acik", False), ("atik_vek", None), ("atik_zaman", 0.0), ("kutu_ac", False),
+             ("kutu_sonuc", {}), ("anon_hash", set()), ("hosgeldin", False)):
     st.session_state.setdefault(k, v)
 
 
 def foto_hash(im):
     return hashlib.sha1(np.asarray(im.convert("L").resize((48, 48))).tobytes()).hexdigest()
+
+
+def kutu_dogrula(kimg, hedef):
+    """Önce QR etiketi aranır (tür kesin bilinir); yoksa CLIP ile kutu fotoğrafı denetlenir.
+    Döner: (kabul, mesaj, ayrıntı). ayrıntı["qr_id"] etiket okunduysa doludur."""
+    metinler = kutu_qr.qr_oku(kimg)
+    if metinler:
+        bilgi = kutu_qr.kod_coz(KUTU_ANAHTAR, kutu_qr.adresten_kod(metinler[0]))
+        if bilgi is None:
+            return False, ("Bu QR geçerli bir Ayrıştır kutu etiketi değil." if KUTU_ANAHTAR else
+                           "QR etiket doğrulaması bu sunucuda henüz açılmadı (KUTU_SIRRI ayarlanmamış)."), {}
+        ekran = model.qr_ekranda_mi(kimg)
+        ayr = {"qr_ekran": round(ekran, 3)}
+        if ekran >= 0.7:  # etiketin telefon/bilgisayar ekranındaki fotoğrafı
+            return False, "Etiket bir ekranda gibi görünüyor. Kutunun üzerindeki etiketi canlı çek.", ayr
+        ayr.update(qr_id=bilgi["id"], qr_tur=bilgi["tur"])
+        if bilgi["tur"] != hedef:
+            return False, f"_tur_:{bilgi['tur']}", ayr
+        return True, "", ayr
+    return model.kutu_kontrol(kimg.crop(frame_box(kimg)), hedef, st.session_state.atik_vek)
 
 
 def foto_bayt(im):
@@ -401,6 +462,273 @@ def foto_bayt(im):
     b = io.BytesIO()
     k.save(b, "JPEG", quality=88)  # yeniden kaydetme EXIF/konum bilgisini atar
     return b.getvalue()
+
+# ---------------- oturum: "bu cihazda beni hatırla" (imzalı çerez; PIN saklanmaz) ----------------
+@st.cache_resource
+def _oturum_sirri():
+    v = None
+    try:
+        v = st.secrets.get("OTURUM_SIRRI") or st.secrets.get("SUPABASE_SERVICE_KEY")
+    except Exception:
+        pass
+    v = v or os.environ.get("SUPABASE_SERVICE_KEY") or os.urandom(32).hex()  # sır yoksa: yeniden başlayınca çerezler geçersizleşir
+    return hashlib.sha256(("ayristir-oturum:" + v).encode()).digest()
+
+
+def oturum_jetonu(nick, gun=30):
+    son = int(time.time()) + gun * 86400
+    imza = hmac.new(_oturum_sirri(), f"{nick}.{son}".encode(), hashlib.sha256).hexdigest()[:32]
+    return urllib.parse.quote(f"{nick}.{son}.{imza}")
+
+
+def jeton_nick(jeton):
+    try:
+        nick, son, imza = urllib.parse.unquote(jeton).rsplit(".", 2)
+        dogru = hmac.new(_oturum_sirri(), f"{nick}.{son}".encode(), hashlib.sha256).hexdigest()[:32]
+        return nick if int(son) > time.time() and hmac.compare_digest(dogru, imza) else None
+    except Exception:
+        return None
+
+
+def cerez(deger, gun):
+    components.html(f"""<script>window.parent.document.cookie = "ayr_oturum={deger}; max-age={int(gun * 86400)}; path=/; samesite=lax; secure";</script>""",
+                    height=0)
+
+
+if st.session_state.get("cerez_yaz"):
+    cerez(st.session_state.pop("cerez_yaz"), 30)
+if st.session_state.get("cerez_sil"):
+    st.session_state.pop("cerez_sil")
+    cerez("", 0)
+elif st.session_state.user is None and not st.session_state.get("cerez_denendi"):
+    st.session_state.cerez_denendi = True
+    try:
+        nick = jeton_nick(st.context.cookies.get("ayr_oturum", ""))
+        u = depo.kullanici(nick) if nick else None
+        if u:
+            st.session_state.user = u
+    except Exception:
+        pass
+
+
+def cikis():
+    st.session_state.user = None
+    st.session_state.sayfa = "ana"
+    st.session_state.cerez_sil = True
+    st.rerun()
+
+
+def selam():
+    saat = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).hour
+    return "Günaydın" if 5 <= saat < 12 else "İyi günler" if saat < 18 else "İyi akşamlar" if saat < 23 else "İyi geceler"
+
+
+def gunluk_grafik(gunluk):
+    """Son 14 günün atık sayısı (tek seri, çubuk). Bugün koyu yeşil."""
+    W, H, ust, alt = 640, 190, 24, 34
+    mx = max([n for _, n in gunluk] + [1])
+    bw = (W - 20) / len(gunluk)
+    p = [f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto" role="img" aria-label="Son 14 günde atılan atıklar">',
+         f'<line x1="10" y1="{H - alt}" x2="{W - 10}" y2="{H - alt}" stroke="#e3e8e4"/>']
+    for i, (g, n) in enumerate(gunluk):
+        h = (H - alt - ust) * n / mx
+        x = 10 + i * bw + 4
+        renk = "#0e5a3a" if i == len(gunluk) - 1 else "#2e8b3e"
+        p.append(f'<g><title>{g[8:10]}.{g[5:7]}: {n} atık</title><rect x="{x:.1f}" y="{H - alt - max(h, 2):.1f}" width="{bw - 8:.1f}" '
+                 f'height="{max(h, 2):.1f}" rx="4" fill="{renk if n else "#dfe7e1"}"><animate attributeName="height" from="0" to="{max(h, 2):.1f}" dur=".8s"/>'
+                 f'<animate attributeName="y" from="{H - alt}" to="{H - alt - max(h, 2):.1f}" dur=".8s"/></rect>')
+        if n:
+            p.append(f'<text x="{x + (bw - 8) / 2:.1f}" y="{H - alt - h - 4:.1f}" text-anchor="middle" font-size="17" font-weight="600" fill="#14201a">{n}</text>')
+        if (len(gunluk) - 1 - i) % 3 == 0:
+            p.append(f'<text x="{x + (bw - 8) / 2:.1f}" y="{H - 6}" text-anchor="middle" font-size="16" fill="#5b6b62">'
+                     f'{"bugün" if i == len(gunluk) - 1 else g[8:10] + "." + g[5:7]}</text>')
+        p.append("</g>")
+    p.append("</svg>")
+    return "".join(p)
+
+
+def hesap_sayfasi(user):
+    try:
+        ist = oyun.istatistik(depo, user["id"])
+    except Exception:
+        ist = {"puan": 0, "adet": 0, "turler": {}, "seri": 0, "geri_bildirim": 0, "gunluk": [], "son": [], "bugun": 0, "hafta": 0}
+    try:
+        tp = depo.topluluk()
+    except Exception:
+        tp = {"toplam": 0, "fakulteler": [], "liderler": []}
+    sv = oyun.seviye(ist["puan"])
+    st.markdown(f'''<div class="nav"><a class="logo" href="#"><span class="mk">♻️</span>{APP_NAME}</a>
+<div class="links"><span style="color:var(--mute);font-weight:500">🌳 Hesabım · {html.escape(user["nick"])}</span></div></div>''', unsafe_allow_html=True)
+    b1, b2, b3 = st.columns([1.3, 1, 1])
+    if b1.button("♻️ Atık at (ana sayfa)", use_container_width=True, type="primary"):
+        st.session_state.sayfa = "ana"
+        st.rerun()
+    b2.write("")
+    if b3.button("Çıkış yap", use_container_width=True):
+        cikis()
+
+    # --- karşılama
+    ilk = st.session_state.pop("hosgeldin", False)
+    if ist["adet"] == 0:
+        mesaj = "İlk atığını doğru kutuya atıp kutunun fotoğrafını çek; tohumun filizlensin 🌱"
+    elif ist["bugun"]:
+        mesaj = f"Bugün {ist['bugun']} atık attın, harika gidiyorsun!"
+    elif ist["seri"]:
+        mesaj = f"{ist['seri']} günlük serin var; bugün bir atık atarsan seri devam eder 🔥"
+    else:
+        mesaj = "Bir süredir yoktun; ağacın seni bekliyor. Bugün bir atıkla yeniden başla!"
+    sonraki = (f"{sv['sonraki_ad']} seviyesine {sv['sonraki'] - ist['puan']} puan kaldı" if sv["sonraki"] else "En yüksek seviyedesin!")
+    konf = "".join(f'<i class="cf" style="left:{(i * 37) % 100}%;background:{["#7cc242", "#F2C200", "#1E5AA8", "#ff8a65", "#fff"][i % 5]};'
+                   f'animation-delay:{(i % 9) * 0.15:.2f}s"></i>' for i in range(26)) if ilk else ""
+    st.markdown(f'''<div class="wel">{konf}<h1>{"Hoş geldin" if ilk else selam()}, {html.escape(user["nick"])} <span class="el">👋</span></h1>
+<p>{mesaj}</p><span class="chip">{sv["emoji"]} {sv["ad"]}</span><span class="chip">{sonraki}</span>
+<span class="chip">🏛️ {html.escape(user.get("fakulte") or "Fakülte seçilmedi")}</span></div>''', unsafe_allow_html=True)
+
+    # --- sayılar
+    st.markdown(f'''<div class="kpi"><div><b>{ist["puan"]}</b><span>puan</span></div><div><b>{ist["adet"]}</b><span>doğrulanmış atık</span></div>
+<div><b>{ist["seri"]}</b><span>gün üst üste</span></div><div><b>{ist["hafta"]}</b><span>bu hafta</span></div></div>''', unsafe_allow_html=True)
+
+    # --- ağaç ve temalar
+    with st.container(key="hesap"):
+        acik = {t for t in oyun.TEMALAR if sv["no"] >= oyun.TEMA_KILIDI.get(t, 0)}
+        kayitli = user.get("tema") if user.get("tema") in oyun.TEMALAR else "kampus"
+        tema = st.radio("Tema", list(oyun.TEMALAR), index=list(oyun.TEMALAR).index(kayitli), horizontal=True,
+                        format_func=lambda t: oyun.TEMALAR[t] + ("" if t in acik else " 🔒"), label_visibility="collapsed")
+        if tema not in acik:
+            st.info(f"🔒 {oyun.TEMALAR[tema]} teması {oyun.SEVIYELER[oyun.TEMA_KILIDI[tema]][1]} seviyesinde açılır. Şimdilik önizleme.")
+        elif tema != kayitli:
+            try:
+                depo.tema_kaydet(user["id"], tema)
+            except Exception:
+                pass
+            st.session_state.user = dict(user, tema=tema)
+        st.markdown(f'''<div style="max-width:900px;margin:6px auto 0">{oyun.sahne(tema, sv["no"], sv["oran"])}</div>
+<div class="lv"><span>{sv["emoji"]} {sv["ad"]}</span><span style="color:var(--mute);font-weight:500">{sonraki}</span></div>
+<div class="pb"><i style="width:{max(3, 100 * sv["oran"]):.0f}%"></i></div>''', unsafe_allow_html=True)
+
+    # --- gelişim
+    g1, g2 = st.columns([1.4, 1])
+    g1.markdown(f'''<div class="hb"><h4>📈 Son 14 gün</h4><div class="sub">Her gün kaç atığı doğru kutuya attığın</div>
+{gunluk_grafik(ist["gunluk"]) if ist["gunluk"] else ""}</div>''', unsafe_allow_html=True)
+    top = max(1, ist["adet"])
+    tur = "".join(f'''<div class="bar"><div class="l"><span>{BIN_INFO[c][0]} {C.CLASS_LABELS_TR[c]}</span><b>{ist["turler"].get(c, 0)}</b></div>
+<div class="tr"><div class="fi" style="width:{max(1.0, 100 * ist["turler"].get(c, 0) / top):.1f}%;background:{C.BIN_COLORS[c][1]}"></div></div></div>'''
+                  for c in C.CLASSES)
+    g2.markdown(f'<div class="hb"><h4>🗑️ Hangi kutuya ne kadar?</h4><div class="sub">Toplam {ist["adet"]} atık</div>{tur}</div>',
+                unsafe_allow_html=True)
+
+    # --- fakülte
+    fd = oyun.fakulte_durumu(tp, user.get("fakulte"))
+    if fd is None:
+        with st.container(border=True):
+            st.markdown("**🏛️ Fakülteni seç, fakültenin yarıştaki ilerlemesini gör**")
+            fk = st.selectbox("Fakülte", oyun.FAKULTELER, label_visibility="collapsed")
+            if st.button("Kaydet", key="fak_kaydet"):
+                try:
+                    depo.fakulte_kaydet(user["id"], fk)
+                    st.session_state.user = dict(user, fakulte=fk)
+                except Exception:
+                    st.error("Kaydedilemedi; biraz sonra tekrar dene.")
+                st.rerun()
+    else:
+        pay = f"%{100 * ist['puan'] / fd['puan']:.0f}" if fd["puan"] else "—"
+        sira = f"{fd['sira']}. / {fd['toplam_fak']}" if fd["sira"] else "henüz sırada değil"
+        hedef = (f"Bir üst sırada {fd['ust']} var; geçmek için {fd['fark']} puan gerekiyor." if fd["ust"] else
+                 ("Fakülten yarışta birinci! 🏆" if fd["sira"] == 1 else "İlk atığınla fakülten sıralamaya girer."))
+        st.markdown(f'''<div class="hb"><h4>🏛️ {html.escape(user["fakulte"])}</h4><div class="sub">{hedef}</div>
+<div class="kpi" style="margin:8px 0 12px"><div><b>{sira}</b><span>fakülteler yarışı</span></div><div><b>{fd["puan"]}</b><span>fakülte puanı</span></div>
+<div><b>{fd["adet"]}</b><span>fakültenin atığı</span></div><div><b>{pay}</b><span>senin katkın</span></div></div>
+<div style="max-width:900px">{oyun.topluluk_sahnesi(fd["adet"], user["fakulte"] + " ormanı")}</div>
+<div class="sub" style="margin-top:8px">Fakültenin attığı her 10 atık bu ormana bir ağaç ekler; {fd["kisi"]} kişi katkı veriyor.</div></div>''',
+                    unsafe_allow_html=True)
+
+    # --- rozetler ve son atıklar
+    kz = oyun.rozetler(ist)
+    son = "".join(f'<div class="ak"><b>{BIN_INFO[a["sinif"]][0]} {C.CLASS_LABELS_TR[a["sinif"]]}</b><span>+{a["puan"]} · '
+                  f'{oyun._gun(a["zaman"])[8:10]}.{oyun._gun(a["zaman"])[5:7]}</span></div>' for a in ist["son"]) or \
+        '<div class="sub">Henüz atık yok.</div>'
+    r1, r2 = st.columns([1.4, 1])
+    r1.markdown(f'<div class="hb"><h4>🏅 Rozetler · {len(kz)}/{len(oyun.ROZETLER)}</h4><div class="rz">' +
+                "".join(f'<div class="{"" if a in kz else "yok"}"><span>{e}</span><b>{ad}</b>{ac}</div>' for a, e, ad, ac in oyun.ROZETLER) +
+                "</div></div>", unsafe_allow_html=True)
+    r2.markdown(f'<div class="hb"><h4>🕒 Son atıkların</h4>{son}</div>', unsafe_allow_html=True)
+    if not getattr(depo, "kalici", False):
+        st.caption("Deneme modu: kalıcı veritabanı bağlı olmadığı için puanlar uygulama yeniden başlayınca sıfırlanır.")
+    st.markdown(f'''<div class="foot"><div><b>♻️ {APP_NAME}</b><br>{APP_TAGLINE}</div>
+<div>Zeynep Betül Yılmaz · Bitirme Projesi<br>Mersin Üniversitesi Bilgisayar Mühendisliği · 2026</div></div>''', unsafe_allow_html=True)
+
+
+def yonetici_sayfasi():
+    """?yonetici=1 : QR kutu etiketi üretimi. Streamlit Secrets: YONETICI_PIN ve KUTU_SIRRI."""
+    st.markdown(f'''<div class="nav"><a class="logo" href="#"><span class="mk">♻️</span>{APP_NAME}</a>
+<div class="links"><span style="color:var(--mute);font-weight:500">🏷️ Kutu etiketleri · yönetici</span></div></div>''', unsafe_allow_html=True)
+    try:
+        dogru_pin = st.secrets.get("YONETICI_PIN")
+    except Exception:
+        dogru_pin = None
+    dogru_pin = dogru_pin or os.environ.get("YONETICI_PIN")
+    if not dogru_pin or not KUTU_ANAHTAR:
+        st.warning("Etiket üretmek için Streamlit Secrets'a **YONETICI_PIN** ve **KUTU_SIRRI** eklenmeli "
+                   "(bkz. README, “QR kutu etiketleri”).")
+        return
+    if st.session_state.get("yon_hata", 0) >= 5:
+        st.error("Çok fazla hatalı deneme.")
+        return
+    if not st.session_state.get("yonetici"):
+        with st.form("yon_giris"):
+            pn = st.text_input("Yönetici PIN'i", type="password")
+            if st.form_submit_button("Giriş", type="primary"):
+                time.sleep(1)
+                if hmac.compare_digest(pn.strip(), str(dogru_pin)):
+                    st.session_state.yonetici = True
+                    st.rerun()
+                st.session_state.yon_hata = st.session_state.get("yon_hata", 0) + 1
+                st.error("PIN hatalı.")
+        return
+    st.markdown("### 🏷️ QR kutu etiketi üret")
+    st.caption("Her satır bir kutu türü ve konum. Etiketler A4'e altışar basılır; kesip kutunun kapağına ya da ön yüzüne yapıştırın. "
+               "Her etiketin kendi kodu vardır; aynı yere birden çok kutu için adet artırın.")
+    tablo = st.data_editor(
+        [{"tur": "plastik", "konum": "Mühendislik Fakültesi girişi", "adet": 1},
+         {"tur": "kagit_karton", "konum": "Mühendislik Fakültesi girişi", "adet": 1},
+         {"tur": "cam", "konum": "Mühendislik Fakültesi girişi", "adet": 1},
+         {"tur": "metal", "konum": "Mühendislik Fakültesi girişi", "adet": 1},
+         {"tur": "diger", "konum": "Mühendislik Fakültesi girişi", "adet": 1}],
+        num_rows="dynamic", use_container_width=True, key="etiket_tablo",
+        column_config={"tur": st.column_config.SelectboxColumn("Kutu türü", options=C.CLASSES, required=True),
+                       "konum": st.column_config.TextColumn("Konum", max_chars=40, required=True),
+                       "adet": st.column_config.NumberColumn("Adet", min_value=1, max_value=30, step=1, required=True)})
+    if st.button("Etiketleri üret", type="primary"):
+        ets = []
+        for r in tablo:
+            if r.get("tur") in C.CLASSES and (r.get("konum") or "").strip():
+                for _ in range(int(r.get("adet") or 1)):
+                    ets.append({"kod": kutu_qr.kod_uret(KUTU_ANAHTAR, r["tur"]), "tur": r["tur"], "konum": r["konum"].strip()[:40]})
+        if not ets:
+            st.error("En az bir satıra tür ve konum yazın.")
+        else:
+            st.session_state.etiket_pdf = kutu_qr.etiket_pdf(
+                ets, {c: C.BIN_COLORS[c][1] for c in C.CLASSES}, {c: C.CLASS_LABELS_TR[c] for c in C.CLASSES},
+                {c: C.BIN_COLORS[c][0] for c in C.CLASSES})
+            st.session_state.etiket_csv = ("kutu_kodu,tur,konum\n" + "".join(f'{e["kod"][:5]},{e["tur"]},"{e["konum"]}"\n' for e in ets)).encode("utf-8")
+            st.session_state.etiket_n = len(ets)
+    if st.session_state.get("etiket_pdf"):
+        st.success(f"{st.session_state.etiket_n} etiket hazır.")
+        d1, d2 = st.columns(2)
+        d1.download_button("📄 Etiketleri indir (PDF, A4)", st.session_state.etiket_pdf, "ayristir_kutu_etiketleri.pdf",
+                           "application/pdf", use_container_width=True, type="primary")
+        d2.download_button("📋 Kutu listesi (CSV)", st.session_state.etiket_csv, "ayristir_kutular.csv", "text/csv",
+                           use_container_width=True)
+        st.caption("Kutu listesini sakla: hangi kodun hangi kutuda olduğunu gösterir. Bir etiket kaybolursa yenisini üretmen yeterli.")
+
+
+if st.query_params.get("yonetici") == "1":
+    yonetici_sayfasi()
+    st.stop()
+
+if st.session_state.user and st.session_state.sayfa == "hesabim":
+    hesap_sayfasi(st.session_state.user)
+    st.stop()
 
 # ---------------- menü + giriş ----------------
 cards = ""
@@ -423,6 +751,24 @@ st.markdown(f"""
 <a class="btn p" href="#dene">📷 Fotoğrafla dene</a><a class="btn s" href="#nasil">Nasıl çalışır?</a>
 <div class="chips">{chips}</div></div><div class="vis">{cards}</div></div>
 """, unsafe_allow_html=True)
+
+_k = st.query_params.get("k")
+if _k:
+    _b = kutu_qr.kod_coz(KUTU_ANAHTAR, _k)
+    if _b:
+        st.info(f"📍 Bu bir Ayrıştır kutusu: **{C.BIN_COLORS[_b['tur']][0]} ({C.CLASS_LABELS_TR[_b['tur']]})**. Puan kazanmak için: "
+                f"1) aşağıda atığının fotoğrafını çek, 2) atığı kutuya at, 3) “Kutunun fotoğrafını çek” deyip bu etiketi "
+                f"uygulamanın kamerasıyla çek.")
+    else:
+        st.warning("Bu QR geçerli bir Ayrıştır kutu etiketi değil.")
+
+if st.session_state.user:
+    with st.container(key="ustbar"):
+        u1, u2 = st.columns([2.2, 1], vertical_alignment="center")
+        u1.markdown(f"👋 {selam()}, **{html.escape(st.session_state.user['nick'])}**. Atığını at, sonra gelişimini Hesabım sayfasında gör.")
+        if u2.button("🌳 Hesabım", use_container_width=True, type="primary", key="ust_hesabim"):
+            st.session_state.sayfa = "hesabim"
+            st.rerun()
 
 olc = card.get("olcumler", {})
 st.markdown(f"""<div class="stats">
@@ -448,22 +794,25 @@ img, source_name = None, None
 with keyed_container("dene"):
     tab_cek, tab_ornek, tab_qr = st.tabs(["📷 Fotoğraf çek / yükle", "🖼️ Örnek atıklar", "📱 Telefondan aç"])
     with tab_cek:
+        n_y = st.session_state.yukle_no  # "Yeni atık" ile artar; yükleme kutularını sıfırlar
+        cam = None
+        if not st.session_state.kamera_acik:
+            if st.button("📸 Çerçeveli kamerayı aç (önerilen)", type="primary", use_container_width=True):
+                st.session_state.kamera_acik = True
+                st.rerun()
+        else:
+            st.caption("Atığı yeşil karenin içine, tek başına al; model yalnızca bu kareye bakar. Tarayıcı bir kez kamera izni ister.")
+            cam = st.camera_input("Atığın fotoğrafını çekin", label_visibility="collapsed", key=f"kamera_{n_y}")
+            if st.button("Kamerayı kapat", key="kamera_kapat"):
+                st.session_state.kamera_acik = False
+                st.rerun()
         # type filtresi yok: Samsung Internet gibi tarayıcılar kamera fotoğrafını uzantısız adla gönderebiliyor ve
         # Streamlit bunu sessizce reddediyordu. Dosyanın görüntü olup olmadığını aşağıda kendimiz denetliyoruz.
-        file = st.file_uploader("Telefonda dokunun ve “Kamera”yı ya da galeriyi seçin; bilgisayarda bir fotoğraf sürükleyin")
-        with st.expander("📸 Çerçeveli canlı kamera: atığı yeşil karenin içine al"):
-            st.caption("Tarayıcı kamera izni ister. Atık yeşil karenin içinde ve tek başına olsun; model yalnızca bu kareye bakar.")
-            cam = st.camera_input("Atığın fotoğrafını çekin", label_visibility="collapsed")
-            # Çerçevenin boyutu: görüntünün kısa kenarının %80'i (modelin baktığı kare, CROP). Görüntü boyutunu ölçer.
-            components.html(f"""<script>
-            const D = window.parent.document;
-            setInterval(() => D.querySelectorAll('[data-testid="stCameraInput"] video, [data-testid="stCameraInput"] img')
-              .forEach(v => {{ const r = v.getBoundingClientRect();
-                if (r.width && r.height) v.parentElement.style.setProperty('--ayrk', ({CROP} * Math.min(r.width, r.height)) + 'px'); }}), 400);
-            </script>""", height=0)
-        up = file or cam
+        file = st.file_uploader("…ya da galeriden seç / telefonun kendi kamerasıyla çek (bu yolda çerçeve gösterilemez)",
+                                key=f"yukle_{n_y}")
+        up = cam or file
         if up is not None:
-            uid = (getattr(up, "name", "kamera"), getattr(up, "size", 0))
+            uid = (getattr(up, "file_id", None) or getattr(up, "name", "kamera"), getattr(up, "size", 0))
             if st.session_state.get("upload_id") != uid:  # yeni fotoğraf yüklendi
                 st.session_state.upload_id = uid
                 st.session_state.example = None
@@ -508,17 +857,19 @@ with keyed_container("dene"):
 
     # ---------------- sonuç ----------------
     if img is not None:
-        prob, dt = predict(model, img)
+        prob, dt, vek = predict(model, img)
         k = int(prob.argmax())
         cls = C.CLASSES[k]
         bin_name, color = C.BIN_COLORS[cls]
         tc = ICON_BG.get(cls, "#ffffff")
-        key = (source_name, img.size)
+        key = foto_hash(img)  # ad/boyut değil içerik: aynı adlı iki telefon fotoğrafı da ayrı sayılır
         if st.session_state.get("last") != key:
             st.session_state.last = key
             st.session_state.history.append(cls)
             st.session_state.rated = False
             st.session_state.atildi = None
+            st.session_state.kutu_ac = False
+            st.session_state.atik_vek, st.session_state.atik_zaman = vek, time.time()
 
         st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
         left, right = st.columns([1.05, 1])
@@ -547,33 +898,83 @@ with keyed_container("dene"):
         user = st.session_state.user
         fh = foto_hash(img)
 
-        # ---- kutuya attım (puan, doğru davranışı ödüllendirir)
+        # ---- kutuya at: puan yalnızca kutunun canlı çekilen fotoğrafı doğrulanınca (galeriden seçilemez)
         with aksiyon.container(border=True):
             if st.session_state.get("atildi"):
                 st.success(st.session_state.atildi)
             else:
-                st.markdown("**♻️ Atığı kutusuna attın mı?**")
                 hedef = cls
                 if prob[k] < EMIN_ESIK:
-                    hedef = st.selectbox("Model emin değil. Hangi kutuya attın?", C.CLASSES, index=k,
+                    hedef = st.selectbox("Model emin değil. Hangi kutuya atacaksın?", C.CLASSES, index=k,
                                          format_func=lambda c: f"{BIN_INFO[c][0]} {C.CLASS_LABELS_TR[c]} → {C.BIN_COLORS[c][0]}")
-                if st.button(f"✅ {C.BIN_COLORS[hedef][0]}ya attım", use_container_width=True, type="primary"):
-                    try:
-                        if user:
-                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), fh, prob[k] < EMIN_ESIK)
-                            st.session_state.atildi = hata or f"+{puan} puan! Ağacın büyüyor 🌱 (Ağacım bölümüne bak)"
-                            if puan:
-                                st.toast(f"+{puan} puan", icon="🌱")
-                        elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
-                            depo.atis_ekle(None, hedef, float(prob[k]), 0, fh, prob[k] < EMIN_ESIK)
-                            st.session_state.anon_atis += 1
-                            st.session_state.atildi = ("Teşekkürler! Atığın kampüs ormanına katkı sağladı 🌳 "
-                                                       "Hesap açarsan kendi ağacını da büyütürsün.")
-                        else:
-                            st.session_state.atildi = "Bu oturumda yeterince atık sayıldı, teşekkürler!"
-                    except Exception:
-                        st.session_state.atildi = "Kayıt şu an yapılamadı; biraz sonra tekrar dene."
-                    st.rerun()
+                kutu_adi = C.BIN_COLORS[hedef][0]
+                st.markdown(f"**♻️ Atığı {kutu_adi.lower()}ya at, kutunun fotoğrafını çek**")
+                kalan = oyun.KUTU_SURE_DK * 60 - (time.time() - st.session_state.atik_zaman)
+                if kalan <= 0:
+                    st.warning(f"Kutu fotoğrafı için süre ({oyun.KUTU_SURE_DK} dk) doldu. Atığın fotoğrafını yeniden çek.")
+                elif not st.session_state.kutu_ac:
+                    st.caption(f"Puan, atığı attığın anda kutunun canlı çekilen fotoğrafıyla kazanılır; galeriden fotoğraf "
+                               f"seçilemez. Kutuda Ayrıştır QR etiketi varsa {oyun.PUAN_ATIK}, yoksa {oyun.PUAN_QRSIZ} puan. "
+                               f"{int(kalan // 60) + 1} dakika içinde çek.")
+                    if st.button(f"📸 {kutu_adi}nun fotoğrafını çek", use_container_width=True, type="primary"):
+                        st.session_state.kutu_ac = True
+                        st.rerun()
+                else:
+                    st.caption("Kutunun üzerindeki Ayrıştır QR etiketini yeşil karenin içine al ve çek. Etiket yoksa "
+                               "kutunun kendisini çerçevele; yan yana birkaç kutu varsa yalnızca attığın kutuyu.")
+                    kf = st.camera_input("Kutunun fotoğrafı", label_visibility="collapsed", key=f"kutu_{key}")
+                    if kf is not None:
+                        try:
+                            kimg = ImageOps.exif_transpose(Image.open(kf)).convert("RGB")
+                        except Exception:
+                            kimg = None
+                        if kimg is not None:
+                            kh = foto_hash(kimg)
+                            sonuc = st.session_state.kutu_sonuc.get((kh, hedef))
+                            if sonuc is None:
+                                sonuc = kutu_dogrula(kimg, hedef)
+                                st.session_state.kutu_sonuc[(kh, hedef)] = sonuc
+                            ok, mesaj, ayr = sonuc
+                            qr_id = ayr.get("qr_id")
+                            if not ok:
+                                if mesaj.startswith("_tur_:"):
+                                    gor = mesaj.split(":", 1)[1]
+                                    mesaj = (f"Bu etiket bir {C.BIN_COLORS[gor][0].lower()}ya ait; atığın {kutu_adi.lower()}ya gitmeli."
+                                             if ayr.get("qr_id") else
+                                             f"Bu bir {C.BIN_COLORS[gor][0].lower()} gibi görünüyor; atığın {kutu_adi.lower()}ya "
+                                             f"gitmeli. Doğru kutuya attıysan kutuyu ya da etiketini yakından tekrar çek.")
+                                st.error(mesaj)
+                                st.caption("Tekrar çekmek için fotoğrafın altındaki “Clear photo” düğmesine bas.")
+                            else:
+                                ozet = f"{key}:{kh}" + (f":q{qr_id}" if qr_id else "")
+                                try:
+                                    if user:
+                                        puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), ozet, prob[k] < EMIN_ESIK,
+                                                                    qr_id)
+                                        nasil = (f"QR etiketi okundu ({ayr.get('konum') or 'kutu ' + qr_id})" if qr_id else
+                                                 "Kutu fotoğrafla doğrulandı (etiketli kutularda puan iki kat)")
+                                        st.session_state.atildi = hata or (f"✅ {nasil}: +{puan} puan! Ağacın büyüyor 🌱 "
+                                                                           "(gelişimini Hesabım sayfasında görebilirsin)")
+                                        if puan:
+                                            st.toast(f"+{puan} puan", icon="🌱")
+                                            st.balloons()
+                                    elif key in st.session_state.anon_hash:
+                                        st.session_state.atildi = "Bu atık zaten sayıldı; yeni bir atıkla devam et."
+                                    elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
+                                        depo.atis_ekle(None, hedef, float(prob[k]), 0, ozet, prob[k] < EMIN_ESIK)
+                                        st.session_state.anon_atis += 1
+                                        st.session_state.anon_hash.add(key)
+                                        st.session_state.atildi = ("Kutu doğrulandı ✅ Atığın kampüs ormanına katkı sağladı 🌳 "
+                                                                   "Hesap açarsan kendi ağacını da büyütürsün.")
+                                    else:
+                                        st.session_state.atildi = "Bu oturumda yeterince atık sayıldı, teşekkürler!"
+                                except Exception:
+                                    st.session_state.atildi = "Kayıt şu an yapılamadı; biraz sonra tekrar dene."
+                                st.session_state.kutu_ac = False
+                                st.rerun()
+                    if st.button("Vazgeç", key="kutu_vazgec"):
+                        st.session_state.kutu_ac = False
+                        st.rerun()
 
         # ---- geri bildirim: hesabı olanlarınki kaydedilir, olmayanlarınki yalnızca bu oturumda kalır
         with aksiyon.container(border=True):
@@ -615,6 +1016,13 @@ with keyed_container("dene"):
             else:
                 st.success("Geri bildirimin için teşekkürler!" + (" Kaydedildi, model geliştirilirken kullanılacak." if user else ""))
 
+        if st.button("🔄 Yeni atık fotoğrafı", use_container_width=True, key="yeni_atik"):
+            st.session_state.yukle_no += 1
+            st.session_state.example = None
+            st.session_state.upload_id = None
+            st.session_state.kutu_ac = False
+            st.rerun()
+
     if st.session_state.history:
         hist, fb = st.session_state.history, st.session_state.feedback
         pills = "".join(f'<span class="pill" style="border-color:{C.BIN_COLORS[c][1]}">{BIN_INFO[c][0]} '
@@ -627,7 +1035,7 @@ with keyed_container("dene"):
 st.markdown("""<div class="sec" id="agacim" style="padding-bottom:14px"><div class="eyebrow">Ağacım</div>
 <div class="ttl">Attığın her atık <b>ağacını büyütür</b></div>
 <p class="lead">Hesap isteğe bağlı. Yalnızca bir takma ad ve 4 haneli PIN istenir; e-posta, ad-soyad ya da telefon tutulmaz.
-Puan, fotoğraf çekince değil atığı doğru kutuya attığında kazanılır.</p></div>""", unsafe_allow_html=True)
+Puan, fotoğraf çekince değil atığı doğru kutuya atıp kutunun fotoğrafını canlı çektiğinde kazanılır.</p></div>""", unsafe_allow_html=True)
 user = st.session_state.user
 with keyed_container("agacim"):
     if not user:
@@ -643,6 +1051,8 @@ with keyed_container("agacim"):
                     with st.form("giris"):
                         n = st.text_input("Takma ad")
                         pn = st.text_input("PIN", type="password", max_chars=4)
+                        hatirla = st.checkbox("Bu cihazda beni hatırla (30 gün)", value=True,
+                                              help="Ortak kullanılan bir bilgisayardaysan işaretleme.")
                         if st.form_submit_button("Giriş yap", use_container_width=True, type="primary"):
                             try:
                                 u = oyun.giris(depo, n.strip(), pn.strip())
@@ -651,6 +1061,9 @@ with keyed_container("agacim"):
                             if u:
                                 st.session_state.user = u
                                 st.session_state.giris_hata = 0
+                                st.session_state.sayfa, st.session_state.hosgeldin = "hesabim", True
+                                if hatirla:
+                                    st.session_state.cerez_yaz = oturum_jetonu(u["nick"])
                                 st.rerun()
                             else:
                                 st.session_state.giris_hata += 1
@@ -674,41 +1087,29 @@ with keyed_container("agacim"):
                                 st.error(hata)
                             else:
                                 st.session_state.user = u
+                                st.session_state.sayfa, st.session_state.hosgeldin = "hesabim", True
+                                st.session_state.cerez_yaz = oturum_jetonu(u["nick"])
                                 st.rerun()
                 st.caption("PIN'ini unutursan geri alınamaz; yeni bir takma adla hesap açabilirsin.")
     else:
         try:
             ist = oyun.istatistik(depo, user["id"])
         except Exception:
-            ist = {"puan": 0, "adet": 0, "turler": {}, "seri": 0, "geri_bildirim": 0}
+            ist = {"puan": 0, "adet": 0, "seri": 0}
         sv = oyun.seviye(ist["puan"])
         b1, b2 = st.columns([1.35, 1])
-        with b1:
-            tema = st.radio("Tema", list(oyun.TEMALAR), index=list(oyun.TEMALAR).index(user.get("tema") or "kampus"),
-                            format_func=lambda t: oyun.TEMALAR[t], horizontal=True, label_visibility="collapsed")
-            if tema != (user.get("tema") or "kampus"):
-                try:
-                    depo.tema_kaydet(user["id"], tema)
-                except Exception:
-                    pass
-                st.session_state.user = dict(user, tema=tema)
-            st.markdown(f'<div style="max-width:620px">{oyun.sahne(tema, sv["no"], sv["oran"])}</div>', unsafe_allow_html=True)
+        b1.markdown(f'<div style="max-width:620px">{oyun.sahne(user.get("tema") or "kampus", sv["no"], sv["oran"])}</div>',
+                    unsafe_allow_html=True)
         with b2:
-            sonraki = (f"{sv['sonraki_ad']} için {sv['sonraki'] - ist['puan']} puan" if sv["sonraki"] else "En yüksek seviye!")
-            st.markdown(f"""<h3 style="margin:0;font-family:Outfit,system-ui,sans-serif">Merhaba, {user['nick']} 👋</h3>
-<div style="color:var(--mute);font-size:14px">{user.get('fakulte') or 'Fakülte seçilmedi'}</div>
-<div class="lv"><span>{sv['emoji']} {sv['ad']}</span><span style="color:var(--mute);font-weight:500">{sonraki}</span></div>
-<div class="pb"><i style="width:{max(3, 100 * sv['oran']):.0f}%"></i></div>
+            st.markdown(f"""<h3 style="margin:0;font-family:Outfit,system-ui,sans-serif">{html.escape(user['nick'])} · {sv['emoji']} {sv['ad']}</h3>
+<div class="pb" style="margin-top:12px"><i style="width:{max(3, 100 * sv['oran']):.0f}%"></i></div>
 <div class="mini"><div><b>{ist['puan']}</b><span>puan</span></div><div><b>{ist['adet']}</b><span>atık</span></div>
 <div><b>{ist['seri']}</b><span>gün üst üste</span></div></div>""", unsafe_allow_html=True)
-            if st.button("Çıkış yap"):
-                st.session_state.user = None
+            if st.button("🌳 Hesabım: gelişimim, temalar, fakültem", use_container_width=True, type="primary", key="agac_hesabim"):
+                st.session_state.sayfa = "hesabim"
                 st.rerun()
-        kz = oyun.rozetler(ist)
-        st.markdown('<div class="lv"><span>Rozetler</span><span style="color:var(--mute);font-weight:500">'
-                    f'{len(kz)}/{len(oyun.ROZETLER)}</span></div><div class="rz">' +
-                    "".join(f'<div class="{"" if a in kz else "yok"}"><span>{e}</span><b>{ad}</b>{ac}</div>'
-                            for a, e, ad, ac in oyun.ROZETLER) + "</div>", unsafe_allow_html=True)
+            if st.button("Çıkış yap", key="agac_cikis"):
+                cikis()
 
 # ---------------- kampüs ormanı ----------------
 try:
