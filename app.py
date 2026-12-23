@@ -4,7 +4,8 @@
 Telefondan:  "Dene" bölümündeki "Telefondan aç" sekmesindeki QR kodu okutun (aynı Wi-Fi).
 
 Akış: fotoğraf -> EXIF yönü düzeltilir -> ortadan kare kırpılır (çerçeve) -> 224x224
-      -> MobileNetV2 -> 5 sınıf olasılığı -> Sıfır Atık kutu rengi.
+      -> CLIP ViT-L/14 görüntü vektörü -> doğrusal sınıflandırıcı + sıfır-atış metin eşleşmesi
+      -> 5 sınıf olasılığı -> Sıfır Atık kutu rengi.  (Önceki sürüm: MobileNetV2, bkz. README)
 """
 import base64
 import hashlib
@@ -15,10 +16,8 @@ import socket
 import time
 from pathlib import Path
 
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np  # noqa: E402
 import streamlit as st  # noqa: E402
-import tensorflow as tf  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
 try:  # Samsung/iPhone kameraları HEIC kaydedebilir
@@ -28,6 +27,7 @@ try:  # Samsung/iPhone kameraları HEIC kaydedebilir
 except ImportError:
     pass
 
+import clip_model  # noqa: E402
 import config as C  # noqa: E402
 import oyun  # noqa: E402
 
@@ -37,7 +37,8 @@ ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets"
 EXAMPLES = ASSETS / "ornekler"
 CROP = 0.8  # çerçeve: fotoğrafın ortasındaki karenin kenarı / kısa kenar. Bkz. outputs/cv3_mobilenetv2.json
-MODEL_FILES = ("mobilenetv2_v4.keras", "mobilenetv2_v3.keras", "mobilenetv2_final.keras", "mobilenetv2_atik.keras")
+KAFA = "clip_l14_kafa.npz"  # sınıflandırıcı katmanı; görüntü kulesi ilk açılışta indirilir (clip_model.py)
+EMIN_ESIK = 0.45  # bu güvenin altında "emin değil" sayılır (çapraz doğrulamada örneklerin ~%85'i üstünde)
 
 BIN_INFO = {  # kutuya ne atılır (Sıfır Atık Yönetmeliği, 2019)
     "plastik": ("🧴", "Pet şişe, deterjan şişesi, temiz poşet ve ambalaj.", "Şişeyi boşaltıp ezin, kapağını ayrı atın."),
@@ -54,7 +55,7 @@ PARCALAR = [
     ("🚬", "Sigara paketi", [("Jelatin (dış ambalaj)", "plastik"), ("Karton kutu", "kagit_karton")]),
     ("🧂", "Tuzluk, kavanoz", [("Metal kapak", "metal"), ("Cam gövde", "cam")]),
 ]
-PARCA_GORUNSUN = {"diger", "cam", "kagit_karton", "metal"}  # bu sonuçlarda ayrıştırma rehberi gösterilir
+PARCA_GORUNSUN = {"diger", "cam", "kagit_karton", "metal", "plastik"}  # bu sonuçlarda ayrıştırma rehberi gösterilir
 ICON_BG = {"plastik": "#1a1a1a", "metal": "#1a1a1a"}  # açık renkli kutularda koyu yazı
 
 
@@ -270,23 +271,10 @@ def keyed_container(key):
         return st.container()
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Yapay zekâ modeli hazırlanıyor… İlk açılışta model indirildiği için 1-3 dakika sürebilir.")
 def load_model():
-    """Modeli bir kez yükler, tf.function ile derler ve ısındırır.
-    Derlenmiş grafik, her tahminde Python üzerinden katman katman (eager) çalışmaktan çok daha hızlıdır."""
-    for name in MODEL_FILES:
-        if (C.MODEL_DIR / name).exists():
-            m = tf.keras.models.load_model(C.MODEL_DIR / name)
-
-            @tf.function(input_signature=[tf.TensorSpec([None, C.IMG_SIZE, C.IMG_SIZE, 3], tf.float32)])
-            def infer(x):
-                return m(x, training=False)
-
-            warm = np.zeros((1, C.IMG_SIZE, C.IMG_SIZE, 3), np.float32)
-            for _ in range(3):  # ilk çağrılar grafiği kurar; kullanıcı beklemesin
-                infer(warm)
-            return infer, name
-    raise FileNotFoundError("models/ klasöründe model bulunamadı")
+    """Modeli bir kez yükler ve ısındırır (bkz. clip_model.py)."""
+    return clip_model.Siniflandirici(C.MODEL_DIR / KAFA), "CLIP ViT-L/14 (DFN-2B) + doğrusal sınıflandırıcı"
 
 
 @st.cache_resource
@@ -303,10 +291,10 @@ def frame_box(img, f=CROP):
 
 
 def predict(model, img):
-    crop = img.crop(frame_box(img)).resize((C.IMG_SIZE, C.IMG_SIZE))
-    x = np.asarray(crop, dtype=np.float32)[None]
+    crop = img.crop(frame_box(img))
+    crop.thumbnail((960, 960))  # eğitimdeki ölçekle uyumlu; büyük fotoğrafta yeniden boyutlandırmayı hızlandırır
     t = time.perf_counter()
-    prob = model(tf.constant(x)).numpy()[0]
+    prob = model.olasilik(crop)
     return prob, time.perf_counter() - t
 
 
@@ -444,7 +432,7 @@ st.markdown("""<div class="sec" id="nasil"><div class="eyebrow">Nasıl çalış�
 <p class="lead">Model, fotoğrafın ortasındaki çerçeveye bakar. Atığı tek başına ve çerçevenin ortasına alırsan en doğru sonucu verir.</p>
 <div class="steps">
 <div class="step"><div class="n">📷</div><h4>1. Fotoğrafını çek</h4><p>Atığı yere ya da masaya koy, tek başına ve yakından çek. Flaşı kapat.</p></div>
-<div class="step"><div class="n">🧠</div><h4>2. Yapay zekâ tanısın</h4><p>MobileNetV2 modeli fotoğrafı inceler ve beş sınıfın her biri için bir olasılık hesaplar.</p></div>
+<div class="step"><div class="n">🧠</div><h4>2. Yapay zekâ tanısın</h4><p>CLIP görüntü modeli fotoğrafı inceler; kampüs fotoğraflarıyla eğitilen sınıflandırıcı beş sınıfın her biri için bir olasılık hesaplar.</p></div>
 <div class="step"><div class="n">🗑️</div><h4>3. Kutunun rengine bak</h4><p>Sonuç, atılacak kutunun renginde gösterilir: sarı, mavi, yeşil, açık gri veya koyu gri.</p></div>
 </div></div>
 <div class="sec" id="dene" style="padding-bottom:14px"><div class="eyebrow">Dene</div>
@@ -526,7 +514,7 @@ with keyed_container("dene"):
             {ring(min(100, 100 * dt / 2.0), '#2e8b3e', f'{1000 * dt:.0f} ms', 'tahmin süresi · hedef ≤ 2 sn')}</div>""",
             unsafe_allow_html=True)
         second = int(np.argsort(-prob)[1])
-        if prob[k] < 0.6:
+        if prob[k] < EMIN_ESIK:
             left.markdown(f'<div class="warn">🤔 <b>Model emin değil (%{conf:.0f}).</b> İkinci olasılık: '
                           f'<b>{C.CLASS_LABELS_TR[C.CLASSES[second]]}</b> (%{100 * prob[second]:.0f}). Atığı tek başına, '
                           f'flaşsız, iyi ışıkta ve çerçevenin ortasında tekrar çekin.</div>', unsafe_allow_html=True)
@@ -548,18 +536,18 @@ with keyed_container("dene"):
             else:
                 st.markdown("**♻️ Atığı kutusuna attın mı?**")
                 hedef = cls
-                if prob[k] < 0.6:
+                if prob[k] < EMIN_ESIK:
                     hedef = st.selectbox("Model emin değil. Hangi kutuya attın?", C.CLASSES, index=k,
                                          format_func=lambda c: f"{BIN_INFO[c][0]} {C.CLASS_LABELS_TR[c]} → {C.BIN_COLORS[c][0]}")
                 if st.button(f"✅ {C.BIN_COLORS[hedef][0]}ya attım", use_container_width=True, type="primary"):
                     try:
                         if user:
-                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), fh, prob[k] < 0.6)
+                            puan, hata = oyun.kutuya_at(depo, user["id"], hedef, float(prob[k]), fh, prob[k] < EMIN_ESIK)
                             st.session_state.atildi = hata or f"+{puan} puan! Ağacın büyüyor 🌱 (Ağacım bölümüne bak)"
                             if puan:
                                 st.toast(f"+{puan} puan", icon="🌱")
                         elif st.session_state.anon_atis < oyun.SAATLIK_SINIR:
-                            depo.atis_ekle(None, hedef, float(prob[k]), 0, fh, prob[k] < 0.6)
+                            depo.atis_ekle(None, hedef, float(prob[k]), 0, fh, prob[k] < EMIN_ESIK)
                             st.session_state.anon_atis += 1
                             st.session_state.atildi = ("Teşekkürler! Atığın kampüs ormanına katkı sağladı 🌳 "
                                                        "Hesap açarsan kendi ağacını da büyütürsün.")
@@ -750,10 +738,10 @@ st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">Proje</div>
 <div class="ttl">Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması</div>
 <div class="about"><div class="card"><h4>Nasıl geliştirildi?</h4><ul>
 <li><b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.</li>
-<li><b>Model:</b> ImageNet ile önceden eğitilmiş MobileNetV2, iki aşamalı transfer öğrenmeyle 5 sınıfa uyarlandı. ResNet50 ve EfficientNetB0 ile karşılaştırıldı.</li>
+<li><b>Model:</b> 2 milyar görüntü-metin çiftiyle önceden eğitilmiş CLIP ViT-L/14 (Apple DFN-2B) görüntü vektörleri üzerinde doğrusal sınıflandırıcı, sınıf adlarıyla metin eşleşmesi (sıfır-atış) ile birleştirildi. İlk sürümdeki MobileNetV2'ye göre gerçek fotoğraflarda doğruluk %54,6'dan %79,6'ya çıktı (MobileNetV2, ResNet50, EfficientNetB0, GrabCut ve DINOv2/CLIP-B denendi).</li>
 <li><b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.</li>
-<li><b>Gizlilik:</b> Giriş isteğe bağlı; hesap için yalnızca takma ad ve PIN (şifrelenmiş) tutulur. Fotoğraflar saklanmaz; yalnızca hesabı olan kullanıcı sonucu “yanlış” diye işaretleyip izin verirse modeli geliştirmek için saklanır.</li><li><b>Sınırlılık:</b> Model gerçek kampüs fotoğraflarında yaklaşık 10 atıktan 6’sını doğru tanıyor; en çok “diğer” (peçete, karton bardak) ve şeffaf poşetlerde zorlanıyor. Emin olmadığında ikinci olasılığı gösterir; kararsız kaldığınızda kutunun üzerindeki işaretlere bakın.</li></ul></div>
-<div class="card"><h4>🧠 {card.get('ad', 'MobileNetV2')}</h4>{kv}
+<li><b>Gizlilik:</b> Giriş isteğe bağlı; hesap için yalnızca takma ad ve PIN (şifrelenmiş) tutulur. Fotoğraflar saklanmaz; yalnızca hesabı olan kullanıcı sonucu “yanlış” diye işaretleyip izin verirse modeli geliştirmek için saklanır.</li><li><b>Sınırlılık:</b> Model gerçek fotoğraflarda yaklaşık 10 atıktan 8’ini doğru tanıyor; en çok birden fazla malzemeden yapılmış atıklarda (ilaç blisteri, sigara paketi, metalize ambalaj) ve beyaz poşetlerde zorlanıyor. Emin olmadığında ikinci olasılığı gösterir; kararsız kaldığınızda kutunun üzerindeki işaretlere bakın.</li></ul></div>
+<div class="card"><h4>🧠 {card.get('ad', 'CLIP ViT-L/14')}</h4>{kv}
 <p style="color:var(--mute);font-size:13px;margin:10px 0 0">{card.get('not', '')}</p></div></div></div>
 <div class="foot"><div><b>♻️ {APP_NAME}</b><br>{APP_TAGLINE}</div>
 <div>Zeynep Betül Yılmaz · Bitirme Projesi<br>Mersin Üniversitesi Bilgisayar Mühendisliği · 2026</div></div>

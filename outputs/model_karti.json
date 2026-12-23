@@ -1,10 +1,11 @@
 {
- "ad": "MobileNetV2 v4 (transfer öğrenme + çerçeve)",
+ "ad": "CLIP ViT-L/14 (DFN-2B) + doğrusal sınıflandırıcı",
  "olcumler": {
-  "Özgün fotoğraflar, çapraz doğrulama": "%54,6 (28/48 atık)",
-  "Yalnızca kampüs fotoğrafları": "%63,1",
-  "TrashNet test kümesi": "%84,0",
-  "CPU tahmin süresi": "203 ms"
+  "Özgün fotoğraflar, çapraz doğrulama": "%79,6 (37/48 atık)",
+  "Yalnızca kampüs fotoğrafları": "%74,6",
+  "TrashNet test kümesi": "%95,3",
+  "CPU tahmin süresi": "~0,2–1 sn"
  },
- "not": "Eğitim: TrashNet + sentetik zemin + 549 özgün fotoğraf. Çapraz doğrulamada test atıkları eğitimde hiç görülmedi."
+ "not": "Eğitim: TrashNet + sentetik zemin + 549 özgün fotoğraf. Çapraz doğrulamada test atıkları eğitimde hiç görülmedi; ayarlar yalnızca eğitim katlarının içinde seçildi. Önceki model (MobileNetV2): %54,6.",
+ "lisans": "Görüntü modeli ağırlıkları: Apple DFN2B-CLIP-ViT-L-14, yalnızca araştırma amaçlı kullanım lisansı."
 }

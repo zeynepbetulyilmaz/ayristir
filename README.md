@@ -12,16 +12,23 @@ Mersin Üniversitesi Bilgisayar Mühendisliği bitirme projesi – *Derin Öğre
 | Metal | Açık gri |
 | Diğer (geri dönüştürülemez) | Koyu gri |
 
-**Model:** ImageNet ile önceden eğitilmiş MobileNetV2, iki aşamalı transfer öğrenmeyle 5 sınıfa uyarlandı.
-Eğitim verisi: TrashNet, kampüs zeminleriyle üretilen sentetik görüntüler ve kampüste/evde çekilen 549 özgün fotoğraf.
+**Model:** CLIP ViT-L/14 (Apple DFN-2B, 2 milyar görüntü-metin çiftiyle önceden eğitilmiş) görüntü vektörleri üzerinde
+doğrusal sınıflandırıcı (lojistik regresyon), sınıf adlarıyla metin eşleşmesi (sıfır-atış) ile birleştirildi.
+Sınıflandırıcının eğitim verisi: TrashNet, kampüs zeminleriyle üretilen sentetik görüntüler ve kampüste/evde çekilen 549 özgün fotoğraf.
 Model fotoğrafın yalnızca ortasındaki kareye (çerçeve) bakar.
 
-| Ölçüm | Değer |
-|---|---|
-| Özgün fotoğraflarda nesne bazlı 3 katlı çapraz doğrulama | %54,6 (28/48 atık) |
-| Yalnızca kampüs fotoğrafları | %63,1 |
-| TrashNet test kümesi | %84,0 |
-| CPU tahmin süresi | ~200 ms |
+| Ölçüm | CLIP ViT-L/14 (şimdiki) | MobileNetV2 v4 (önceki) |
+|---|---|---|
+| Özgün fotoğraflarda nesne bazlı 3 katlı çapraz doğrulama | **%79,6** (37/48 atık) | %54,6 (28/48 atık) |
+| Yalnızca kampüs fotoğrafları | %74,6 | %63,1 |
+| TrashNet test kümesi | %95,3 | %84,0 |
+| CPU tahmin süresi | ~0,2–1 sn | ~0,2 sn |
+
+Fark (tüm özgün fotoğraflar): +25 puan, %95 güven aralığı [+10,6, +37,9] (atık bazlı önyükleme).
+
+Görüntü modelinin ağırlıkları (~1,7 GB) ilk açılışta Hugging Face'ten (`apple/DFN2B-CLIP-ViT-L-14`) indirilir;
+yalnızca görüntü kısmı fp16 olarak saklanır (~580 MB). Bu ağırlıklar Apple'ın **yalnızca araştırma amaçlı** kullanıma
+izin veren lisansıyla dağıtılır; uygulama ticari amaçla kullanılmamalıdır. Sınıflandırıcı katmanı: `models/clip_l14_kafa.npz`.
 
 Fotoğraflar sunucuda saklanmaz; giriş gerekmez.
 
