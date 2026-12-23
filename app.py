@@ -734,6 +734,7 @@ bütün hâlde atmayın; parçalarına ayırıp her parçayı kendi kutusuna at�
 
 # ---------------- proje ----------------
 kv = "".join(f'<div class="kv"><span>{k}</span><b>{v}</b></div>' for k, v in olc.items())
+kv += f'<div class="kv"><span>Bu sunucuda hesaplama</span><b style="font-weight:500;font-size:12px">{getattr(model, "bilgi", "")}</b></div>'
 st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">Proje</div>
 <div class="ttl">Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması</div>
 <div class="about"><div class="card"><h4>Nasıl geliştirildi?</h4><ul>

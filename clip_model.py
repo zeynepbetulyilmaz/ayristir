@@ -56,31 +56,61 @@ def _gorsel_agirliklar():
     return torch.load(hedef, weights_only=True, map_location="cpu", mmap=True)
 
 
+def gercek_cekirdek():
+    """Kapsayıcıya ayrılan çekirdek sayısı (os.cpu_count sunucunun tümünü gösterebilir)."""
+    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    try:  # cgroup v2 kotası, ör. "200000 100000" -> 2 çekirdek
+        kota, donem = open("/sys/fs/cgroup/cpu.max").read().split()[:2]
+        if kota != "max":
+            n = min(n, max(1, int(-(-int(kota) // int(donem)))))
+    except (OSError, ValueError):
+        pass
+    try:  # cgroup v1
+        kota = int(open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read())
+        donem = int(open("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read())
+        if kota > 0:
+            n = min(n, max(1, -(-kota // donem)))
+    except (OSError, ValueError):
+        pass
+    return max(1, min(4, n))
+
+
 class Siniflandirici:
     def __init__(self, kafa_yolu):
         from open_clip.factory import get_model_config
         from open_clip.model import _build_vision_tower
 
-        torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+        self.cekirdek = gercek_cekirdek()
+        torch.set_num_threads(self.cekirdek)  # fazlası aynı çekirdekler için çekişir ve yavaşlatır
         cfg = get_model_config(MODEL_ADI)
-        with torch.device("meta"):  # boş iskelet: ağırlıklar doğrudan fp16 olarak yerleşir, fazladan kopya yok
-            vis = _build_vision_tower(cfg["embed_dim"], cfg["vision_cfg"], quick_gelu=True)
-        vis.load_state_dict(_gorsel_agirliklar(), assign=True)
-        self.vis = vis.eval()
-        self.dtype = torch.float16
+        sd = _gorsel_agirliklar()  # fp16, diskten eşlenmiş
+
+        def kur(dt):
+            with torch.device("meta"):  # boş iskelet: ağırlıklar doğrudan istenen hassasiyette yerleşir
+                v = _build_vision_tower(cfg["embed_dim"], cfg["vision_cfg"], quick_gelu=True)
+            v.load_state_dict({k: t.to(dt) for k, t in sd.items()}, assign=True)
+            return v.eval()
+
+        # Hızlı hassasiyet işlemciye bağlı: bf16 donanım desteği (AVX512-BF16/AMX) varsa bf16 (az bellek, hızlı),
+        # yoksa fp32 (bf16 yazılımla taklit edilip çok yavaşlar). Tek model kurulur; bellek tepesi düşük kalır.
+        bayrak = ""
+        try:
+            bayrak = open("/proc/cpuinfo").read()
+        except OSError:
+            pass
+        dt = torch.bfloat16 if ("avx512_bf16" in bayrak or "amx_bf16" in bayrak) else torch.float32
+        if os.environ.get("AYRISTIR_DTYPE") in ("float32", "bfloat16", "float16"):
+            dt = getattr(torch, os.environ["AYRISTIR_DTYPE"])
+        self.vis, self.dtype = kur(dt), dt
+        x = torch.zeros(1, 3, BOYUT, BOYUT)
+        with torch.no_grad():
+            self.vis(x.to(dt))
+            t = time.perf_counter(); self.vis(x.to(dt)); self.olcum = round(time.perf_counter() - t, 2)
+        del sd
+        self.bilgi = f"{str(self.dtype).replace('torch.', '')}, {self.cekirdek} çekirdek, ısınma ölçümü {self.olcum} sn"
         k = np.load(kafa_yolu)
         self.W, self.b, self.T, self.alfa = k["W"], k["b"], k["T"], float(k["alfa"])
         self.siniflar = [str(s) for s in k["siniflar"]]
-        # İşlemci bf16'yı donanımda destekliyorsa çok daha hızlıdır; fp16 yavaşsa bf16'ya geç (doğruluk farkı ihmal edilebilir)
-        x = torch.zeros(1, 3, BOYUT, BOYUT)
-        self._ileri(x)
-        t = time.perf_counter(); self._ileri(x); sure = time.perf_counter() - t
-        if sure > 0.6:
-            self.vis = self.vis.to(torch.bfloat16); self.dtype = torch.bfloat16
-            self._ileri(x)
-            t = time.perf_counter(); self._ileri(x)
-            if time.perf_counter() - t > sure:  # bf16 daha yavaşsa geri dön
-                self.vis = self.vis.to(torch.float16); self.dtype = torch.float16
 
     @torch.no_grad()
     def _ileri(self, x):
