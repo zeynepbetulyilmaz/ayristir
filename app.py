@@ -115,8 +115,11 @@ st.markdown("""
 :root{color-scheme:light dark;--deep:#0e5a3a;--g2:#2e8b3e;--g3:#7cc242;--acc:#0e5a3a;--bg:#ffffff;--card:#ffffff;--soft:#f3f7f2;
  --ink:#14201a;--mute:#5b6b62;--line:#e3e8e4;--nav:rgba(255,255,255,.92);--sh:rgba(14,90,58,.12);--trk:#eef2ef;
  --wbg:#fff8e1;--wln:#f2d27a;--ben:#eef7ee;--dz:#b9d7bd}
-@media (prefers-color-scheme:dark){:root{--acc:#8fd16b;--g2:#3fa553;--bg:#0f1512;--card:#151d19;--soft:#1a241f;--ink:#e7efe9;
+@media (prefers-color-scheme:dark){:root:not([data-ayr="light"]){--acc:#8fd16b;--g2:#3fa553;--bg:#0f1512;--card:#151d19;--soft:#1a241f;--ink:#e7efe9;
  --mute:#9db0a5;--line:#2a3631;--nav:rgba(15,21,18,.9);--sh:rgba(0,0,0,.35);--trk:#24302a;--wbg:#2b2615;--wln:#6b5a20;--ben:#1f3326;--dz:#3a5a40}}
+:root[data-ayr="dark"]{color-scheme:dark;--acc:#8fd16b;--g2:#3fa553;--bg:#0f1512;--card:#151d19;--soft:#1a241f;--ink:#e7efe9;
+ --mute:#9db0a5;--line:#2a3631;--nav:rgba(15,21,18,.9);--sh:rgba(0,0,0,.35);--trk:#24302a;--wbg:#2b2615;--wln:#6b5a20;--ben:#1f3326;--dz:#3a5a40}
+:root[data-ayr="light"]{color-scheme:light}
 html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:var(--bg)!important;color:var(--ink)}
 header[data-testid="stHeader"],[data-testid="stSidebarCollapsedControl"],[data-testid="stToolbar"]{display:none!important}
 .block-container{padding:0 1.2rem 5rem!important;max-width:1180px!important}
@@ -141,6 +144,9 @@ a,a:hover,.nav a,.hero a,.btn,.mcta{text-decoration:none!important}
 [data-testid="stLayoutWrapper"]:has(.st-key-dilbar){position:absolute!important;top:0;left:0;right:0;height:0;margin:0}
 .st-key-dilbar{position:absolute!important;top:12px;right:18px;z-index:60;width:auto!important}
 .st-key-dilbar .stButton>button{min-height:38px;padding:4px 14px}
+@media(max-width:400px){.st-key-ust_giris button [data-testid="stMarkdownContainer"],.st-key-ust_hesap button [data-testid="stMarkdownContainer"]{display:none}
+ .st-key-ust_giris button,.st-key-ust_hesap button{padding:4px 11px!important}}
+.st-key-tema_dugme button{width:38px;min-width:38px;padding:0!important;border-radius:999px!important;background:var(--card)!important;color:var(--ink)!important;border:1px solid var(--line)!important}
 @media(max-width:820px){.st-key-dilbar{right:8px}.st-key-dilbar .stButton>button{padding:4px 10px;font-size:14px}}
 .st-key-dilbar [data-testid="stButtonGroup"]{background:var(--card);border-radius:999px;box-shadow:0 4px 14px var(--sh)}
 /* telefonda sabit "Atığını tanıt" düğmesi */
@@ -567,7 +573,7 @@ def _oturum_sirri():
 
 
 def oturum_jetonu(nick, gun=30):
-    son = int(time.time()) + gun * 86400
+    son = int(time.time() + gun * 86400)
     imza = hmac.new(_oturum_sirri(), f"{nick}.{son}".encode(), hashlib.sha256).hexdigest()[:32]
     return urllib.parse.quote(f"{nick}.{son}.{imza}")
 
@@ -620,6 +626,19 @@ _SAYFA_KODU = r"""
   W.__ayrKontrol = function () {
     const d = W.__ayrDurum || {};
     try {
+      const TK = "stActiveTheme-" + W.location.pathname + "-v2";   // Streamlit'in kendi tema seçimi
+      if (d.tema) {                                 // kullanıcı tema seçti: Streamlit temayı sayfa açılırken okur
+        LS.setItem(TK, JSON.stringify(d.tema === "dark" ? "Dark" : "Light"));
+        const u = new URL(W.location.href);
+        if (d.temaJeton) u.searchParams.set("oturum", d.temaJeton);   // hatırlanmayan oturum da korunur (5 dk geçerli)
+        if (d.sayfa === "hesabim") u.searchParams.set("s", "hesabim");
+        d.tema = null; W.__ayrYonlendi = true;
+        W.location.replace(u.toString());
+        return;
+      }
+      let sec = "System"; try { sec = JSON.parse(LS.getItem(TK) || '"System"'); } catch (e) {}
+      if (sec === "Dark" || sec === "Light") W.document.documentElement.dataset.ayr = sec.toLowerCase();
+      else delete W.document.documentElement.dataset.ayr;
       if (d.yaz) LS.setItem("ayr_oturum", d.yaz);
       if (d.sil) LS.removeItem("ayr_oturum");
       d.yaz = null; d.sil = false;
@@ -649,10 +668,13 @@ _SAYFA_KODU = r"""
     if (m && W.__ayrKaydirHazir && !W.__ayrYonlendi) SS.setItem("ayr_kaydir_" + (SS.getItem("ayr_sayfa") || "ana"), String(Math.round(m.scrollTop))); }, 600);
 })();
 """
+_tema_iste = st.session_state.pop("tema_iste", None)
+_tema_jeton = oturum_jetonu(st.session_state.user["nick"], gun=5 / 1440) if _tema_iste and st.session_state.user else None
 components.html(f"""<script>
 const W = window.parent;
 W.__ayrDurum = {{ girisli: {json.dumps(bool(st.session_state.user))}, sayfa: {json.dumps(st.session_state.sayfa)},
-  yaz: {json.dumps(st.session_state.pop("jeton_yaz", None))}, sil: {json.dumps(bool(st.session_state.pop("jeton_sil", False)))} }};
+  yaz: {json.dumps(st.session_state.pop("jeton_yaz", None))}, sil: {json.dumps(bool(st.session_state.pop("jeton_sil", False)))},
+  tema: {json.dumps(_tema_iste)}, temaJeton: {json.dumps(_tema_jeton)} }};
 if (!W.__ayrKontrol) {{ const sc = W.document.createElement("script"); sc.textContent = {json.dumps(_SAYFA_KODU)}; W.document.head.appendChild(sc); }}
 W.__ayrKontrol && W.__ayrKontrol();
 </script>""", height=0)
@@ -737,6 +759,17 @@ def seviye_adi(sv):
 
 
 # ---------------- dil seçimi (sağ üstte sabit) ----------------
+def _tema_degisti(secim):
+    st.session_state.tema_iste = secim
+
+
+def _tema_simdi():
+    try:
+        return "dark" if st.context.theme.type == "dark" else "light"
+    except Exception:
+        return "light"
+
+
 def _dil_degisti():
     secim = st.session_state.get("dil_sec")
     if secim:
@@ -752,6 +785,10 @@ with st.container(key="dilbar", horizontal=True, horizontal_alignment="right", v
         if st.button(t("Hesabım"), key="ust_hesap", icon=":material/park:", type="primary"):
             sayfa_ayarla("hesabim")
             st.rerun()
+    _koyu = _tema_simdi() == "dark"
+    st.button("", key="tema_dugme", icon=":material/light_mode:" if _koyu else ":material/dark_mode:",
+              help=t("Açık temaya geç") if _koyu else t("Koyu temaya geç"),
+              on_click=_tema_degisti, args=("light" if _koyu else "dark",))
     st.segmented_control("Dil / Language", list(DILLER.values()), default=DILLER[st.session_state.dil], key="dil_sec",
                          on_change=_dil_degisti, label_visibility="collapsed", width="content")
 
