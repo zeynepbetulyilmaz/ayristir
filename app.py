@@ -1403,7 +1403,7 @@ st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">{t("Proje")}</d
 <div class="ttl">{t("Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması")}</div>
 <div class="about"><div class="card"><h4>{ikon("info", 19)} {t("Nasıl geliştirildi?")}</h4><ul>
 <li>{t("<b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.")}</li>
-<li>{t("<b>Model:</b> İlk sürümde MobileNetV2 (transfer öğrenme) kullanıldı; ResNet50, EfficientNetB0, GrabCut ve DINOv2/CLIP-B ile karşılaştırıldı. Şimdiki model CLIP ViT-L/14 üzerinde doğrusal sınıflandırıcıdır.")}</li>
+<li>{t("<b>Model:</b> İlk sürümde MobileNetV2 (transfer öğrenme) kullanıldı; ResNet50, EfficientNetB0, GrabCut ve CLIP ViT-B/16 ile karşılaştırıldı. Şimdiki model CLIP ViT-L/14 üzerinde doğrusal sınıflandırıcıdır.")}</li>
 <li>{t("<b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.")}</li>
 <li>{t("<b>Doğrulama:</b> Puan için atığın atıldığı kutunun QR etiketi (ya da fotoğrafı) canlı kamerayla çekilir.")}</li></ul></div>
 <div class="card"><h4>{ikon("shield-check", 19)} {t("Gizlilik")}</h4><ul>

@@ -164,8 +164,8 @@ EN = {
  "Nasıl geliştirildi?": "How was it built?",
  "<b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.":
      "<b>Data:</b> 549 original photos taken on Mersin University's campus and at home, the TrashNet dataset, and synthetic images made with campus ground textures.",
- "<b>Model:</b> İlk sürümde MobileNetV2 (transfer öğrenme) kullanıldı; ResNet50, EfficientNetB0, GrabCut ve DINOv2/CLIP-B ile karşılaştırıldı. Şimdiki model CLIP ViT-L/14 üzerinde doğrusal sınıflandırıcıdır.":
-     "<b>Model:</b> The first version used MobileNetV2 (transfer learning) and was compared with ResNet50, EfficientNetB0, GrabCut and DINOv2/CLIP-B. The current model is a linear classifier on CLIP ViT-L/14.",
+ "<b>Model:</b> İlk sürümde MobileNetV2 (transfer öğrenme) kullanıldı; ResNet50, EfficientNetB0, GrabCut ve CLIP ViT-B/16 ile karşılaştırıldı. Şimdiki model CLIP ViT-L/14 üzerinde doğrusal sınıflandırıcıdır.":
+     "<b>Model:</b> The first version used MobileNetV2 (transfer learning) and was compared with ResNet50, EfficientNetB0, GrabCut and CLIP ViT-B/16. The current model is a linear classifier on CLIP ViT-L/14.",
  "<b>Çerçeve:</b> Model fotoğrafın yalnızca ortasına bakar; böylece zemin yerine atığa odaklanır.": "<b>Frame:</b> The model looks only at the centre of the photo, so it focuses on the item rather than the ground.",
  "<b>Doğrulama:</b> Puan için atığın atıldığı kutunun QR etiketi (ya da fotoğrafı) canlı kamerayla çekilir.": "<b>Verification:</b> To earn points, the QR label (or a photo) of the bin used is captured with the live camera.",
  "Gizlilik": "Privacy", "Giriş isteğe bağlı; hesap için yalnızca takma ad ve PIN (şifrelenmiş) tutulur.": "Login is optional; an account stores only a nickname and a PIN (hashed).",
