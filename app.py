@@ -1340,7 +1340,7 @@ st.markdown(f"""<div class="hero" id="top"><div class="in">
 st.markdown(f"""<div class="stats">
 <div class="stat"><b>{yuzde(79.6)}</b><span>{t("gerçek kampüs fotoğraflarında doğruluk")}</span></div>
 <div class="stat"><b>549</b><span>{t("özgün fotoğrafla test edildi")}</span></div>
-<div class="stat"><b>&lt; 1 {t("sn")}</b><span>{t("fotoğraf başına sonuç")}</span></div>
+<div class="stat"><b>&lt; 2 {t("sn")}</b><span>{t("fotoğraf başına sonuç")}</span></div>
 <div class="stat"><b>5</b><span>{t("Sıfır Atık kutusu")}</span></div>
 </div>
 <div class="sec" id="dene" style="padding-bottom:14px"><div class="eyebrow">{t("Dene")}</div>
