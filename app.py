@@ -122,21 +122,23 @@ st.markdown("""
 :root[data-ayr="light"]{color-scheme:light}
 html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:var(--bg)!important;color:var(--ink)}
 header[data-testid="stHeader"],[data-testid="stSidebarCollapsedControl"],[data-testid="stToolbar"]{display:none!important}
-.block-container{padding:0 1.2rem 5rem!important;max-width:1180px!important}
+.block-container{padding:0 clamp(1.2rem,2.5vw,2.5rem) 5rem!important;max-width:1440px!important}
 h1,h2,h3,.ttl{font-family:Outfit,system-ui,sans-serif!important;letter-spacing:-.01em}
 a,a:hover,.nav a,.hero a,.btn,.mcta{text-decoration:none!important}
 .ic{display:inline-block;vertical-align:-.18em;flex:none}
 /* menü */
 .nav{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:14px 250px 14px 4px;background:var(--nav);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  padding:14px 330px 14px 4px;background:var(--nav);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:10px;font:800 24px Outfit,system-ui,sans-serif;color:var(--acc)!important}
 .logo .mk{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;
   background:linear-gradient(135deg,var(--g2),var(--g3));box-shadow:0 6px 16px rgba(46,139,62,.35)}
-.links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.links{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;white-space:nowrap;min-width:0}
 .links a{color:var(--ink)!important;font-weight:500;padding:8px 14px;border-radius:999px;font-size:15px}
 .links a:hover{background:var(--soft)}
 .links a.cta{background:var(--g2);color:#fff!important}
 .links .who{color:var(--mute);font-weight:500;display:flex;gap:6px;align-items:center}
+@media(max-width:1280px){.links a.cta{display:none}}
+@media(max-width:1080px){.links a:not(.cta):nth-of-type(n+5){display:none}}
 @media(max-width:820px){.links a{display:none}.nav{padding-right:225px}.logo{font-size:21px}}
 .block-container{position:relative}
 /* görünmez kutular (betikler, stil, sabit düğme, sağ üst çubuk) sayfanın üstünde boşluk bırakmasın */
@@ -193,6 +195,20 @@ a,a:hover,.nav a,.hero a,.btn,.mcta{text-decoration:none!important}
 @media(max-width:820px){.stats{grid-template-columns:repeat(2,1fr);margin:12px 0 0;gap:10px}.stat{padding:12px 14px}.stat b{font-size:22px}}
 /* bölümler */
 .sec{padding:60px 0 8px}
+.bekle{min-height:360px;border:2px dashed var(--line);border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:10px;text-align:center;padding:30px;color:var(--mute);margin-top:52px}
+.bekle b{color:var(--ink);font:700 20px Outfit,system-ui,sans-serif}.bekle span{max-width:340px;font-size:15px}.bekle .ic{color:var(--g2)}
+.bekle .bk{display:flex;gap:6px;margin-top:6px}.bekle .bk i{width:26px;height:8px;border-radius:4px}
+@media(max-width:820px){.bekle{display:none}}
+.st-key-onizleme_m{display:none}
+[data-testid="stLayoutWrapper"]:has(> .st-key-onizleme_m){display:none}
+@media(max-width:640px){.st-key-dene [data-testid="stHorizontalBlock"]{gap:.9rem!important}}
+@media(max-width:640px){.st-key-onizleme,[data-testid="stLayoutWrapper"]:has(> .st-key-onizleme){display:none!important}[data-testid="stLayoutWrapper"]:has(> .st-key-onizleme_m){display:flex}.st-key-onizleme_m{display:flex}}
+.sec.band{background:var(--soft);box-shadow:0 0 0 100vmax var(--soft);clip-path:inset(0 -100vmax);padding:56px 0 52px;margin:48px 0 0}
+.orman-g{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;align-items:start}
+.orman-g .about{grid-template-columns:1fr!important;margin:0!important}
+@media(max-width:1100px){.orman-g{grid-template-columns:1fr}.orman-g .about{grid-template-columns:1fr 1fr!important}}
+@media(max-width:820px){.orman-g .about{grid-template-columns:1fr!important}.sec.band{padding:36px 0 30px;margin-top:30px}}
 .eyebrow{color:var(--g2);font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase}
 .ttl{font-size:clamp(26px,3.4vw,40px);font-weight:700;margin:6px 0 10px;color:var(--ink)}
 .ttl b{color:var(--g2)}
@@ -1010,7 +1026,8 @@ def deneme_alani(qr_sekmesi=True):
         sekmeler = [f":material/photo_camera: {t('Fotoğraf çek / yükle')}", f":material/image: {t('Örnek atıklar')}"]
         if qr_sekmesi:
             sekmeler.append(f":material/smartphone: {t('Telefondan aç')}")
-        tabs = st.tabs(sekmeler)
+        ci, co = st.columns([1, 1.05], gap="large")   # geniş ekranda solda giriş, sağda sonuç; telefonda alt alta
+        tabs = ci.tabs(sekmeler)
         tab_cek, tab_ornek = tabs[0], tabs[1]
         tab_qr = tabs[2] if qr_sekmesi else st.empty()
         with tab_cek:
@@ -1048,7 +1065,7 @@ def deneme_alani(qr_sekmesi=True):
             if ex:
                 st.caption(t("Kampüste ve evde çektiğimiz gerçek atık fotoğrafları. Birini seçip sonucu görün."))
                 with st.container(key="galeri"):
-                    cols = st.columns(min(6, len(ex)))
+                    cols = st.columns(min(3, len(ex)))
                     for i, p in enumerate(ex):
                         col = cols[i % len(cols)]
                         th = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
@@ -1105,8 +1122,7 @@ def deneme_alani(qr_sekmesi=True):
                     elif mesaj_t:
                         st.session_state.tanit_mesaj = t(mesaj_t)
 
-            st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
-            left, right = st.columns([1.05, 1])
+            left, right = co, ci
             conf = 100 * prob[k]
             left.markdown(
                 f"""<div class="res" style="background:linear-gradient(135deg,{color},{color}dd);color:{tc}">
@@ -1131,7 +1147,8 @@ def deneme_alani(qr_sekmesi=True):
                               f'{t("Önce parçalarına ayırın, her parçayı kendi kutusuna atın.")}</div>' + parca_html() + '</div>', unsafe_allow_html=True)
             left.markdown(f"<h4 style='margin:22px 0 6px;font-family:Outfit,system-ui,sans-serif;color:var(--ink)'>{t('Tüm sınıfların olasılığı')}</h4>" + bars(prob),
                           unsafe_allow_html=True)
-            img_full(right, with_frame(img), caption=t("Model yalnızca çerçevenin içine bakar"))
+            _cerceveli = with_frame(img)
+            img_full(right.container(key="onizleme"), _cerceveli, caption=t("Model yalnızca çerçevenin içine bakar"))
 
             user = st.session_state.user
 
@@ -1252,12 +1269,19 @@ def deneme_alani(qr_sekmesi=True):
                 else:
                     st.success(t("Geri bildirimin için teşekkürler!") + (" " + t("Kaydedildi, model geliştirilirken kullanılacak.") if user else ""))
 
-            if st.button(t("Yeni atık fotoğrafı"), use_container_width=True, key="yeni_atik", icon=":material/refresh:"):
+            img_full(co.container(key="onizleme_m"), _cerceveli, caption=t("Model yalnızca çerçevenin içine bakar"))  # telefonda sonucun altında
+            if co.button(t("Yeni atık fotoğrafı"), use_container_width=True, key="yeni_atik", icon=":material/refresh:"):
                 st.session_state.yukle_no += 1
                 st.session_state.example = None
                 st.session_state.upload_id = None
                 st.session_state.kutu_ac = False
                 st.rerun()
+
+        else:
+            co.markdown(f'<div class="bekle">{ikon("sparkles", 40)}<b>{t("Sonuç burada görünecek")}</b>'
+                        f'<span>{t("Soldan fotoğraf çek, yükle ya da örnek bir atık seç. Atık türü, kutunun rengi ve güven burada çıkar.")}</span>'
+                        f'<div class="bk">' + "".join(f'<i style="background:{C.BIN_COLORS[c][1]}"></i>' for c in C.CLASSES) + '</div></div>',
+                        unsafe_allow_html=True)
 
         if st.session_state.history:
             hist, fb = st.session_state.history, st.session_state.feedback
@@ -1326,7 +1350,7 @@ st.markdown(f"""<div class="stats">
 deneme_alani()
 
 # ---------------- nasıl çalışır ----------------
-st.markdown(f"""<div class="sec" id="nasil"><div class="eyebrow">{t("Nasıl çalışır")}</div>
+st.markdown(f"""<div class="sec band" id="nasil"><div class="eyebrow">{t("Nasıl çalışır")}</div>
 <div class="ttl">{t("Üç adımda <b>doğru kutu</b>")}</div>
 <p class="lead">{t("Model, fotoğrafın ortasındaki çerçeveye bakar. Atığı tek başına ve çerçevenin ortasına alırsan en doğru sonucu verir.")}</p>
 <div class="steps">
@@ -1344,7 +1368,7 @@ user = st.session_state.user
 with st.container(key="agacim"):
     if not user:
         a1, a2 = st.columns([1.1, 1])
-        a1.markdown(f'<div style="max-width:560px">{oyun.sahne("kampus", 3, 0.4)}</div>', unsafe_allow_html=True)
+        a1.markdown(f'<div>{oyun.sahne("kampus", 3, 0.4)}</div>', unsafe_allow_html=True)
         a1.caption(t("Örnek: 250 puanla kampüste bir ağaç. 2000 puanda bir ekosisteme dönüşür. Sahne mevsime göre değişir."))
         with a2:
             giris_paneli("alt")
@@ -1356,7 +1380,7 @@ with st.container(key="agacim"):
         sv = oyun.seviye(ist["puan"])
         b1, b2 = st.columns([1.35, 1])
         tema_k = user.get("tema") if user.get("tema") in oyun.TEMALAR else "kampus"  # kaldırılan temalar kampüse döner
-        b1.markdown(f'<div style="max-width:620px">{oyun.sahne(tema_k, sv["no"], sv["oran"])}</div>', unsafe_allow_html=True)
+        b1.markdown(f'<div>{oyun.sahne(tema_k, sv["no"], sv["oran"])}</div>', unsafe_allow_html=True)
         with b2:
             st.markdown(f"""<h3 style="margin:0;font-family:Outfit,system-ui,sans-serif;color:var(--ink)">{html.escape(user['nick'])} · {sv['emoji']} {seviye_adi(sv)}</h3>
 <div class="pb" style="margin-top:12px"><i style="width:{max(3, 100 * sv['oran']):.0f}%"></i></div>
@@ -1386,11 +1410,11 @@ uyari = ("" if getattr(depo, "kalici", False) else
 st.markdown(f"""<div class="sec" id="orman"><div class="eyebrow">{t("Kampüs ormanı")}</div>
 <div class="ttl">{t("Birlikte <b>{n}</b> atık doğru kutuya atıldı", n=tp['toplam'])}</div>
 <p class="lead">{t("Herkesin attığı her 10 atık kampüs ormanına bir ağaç ekler; sıradaki ağaca {n} atık kaldı. Hesabı olmayanların atıkları da sayılır.", n=10 - tp['toplam'] % 10)}</p>{uyari}
-<div style="max-width:900px">{oyun.topluluk_sahnesi(tp['toplam'], t("Kampüs ormanı"))}</div>
+<div class="orman-g"><div>{oyun.topluluk_sahnesi(tp['toplam'], t("Kampüs ormanı"))}</div>
 <div class="about" style="margin-top:18px"><div class="card"><h4>{ikon("building-2", 19)} {t("Fakülteler yarışı")}</h4><table class="lb">
 <tr><th>#</th><th>{t("Fakülte")}</th><th style="text-align:right">{t("Puan")}</th><th style="text-align:right">{t("Atık")}</th></tr>{fak_rows or bos}</table></div>
 <div class="card"><h4>{ikon("trophy", 19)} {t("En çok atık atanlar")}</h4><table class="lb"><tr><th>#</th><th>{t("Takma ad")}</th><th>{t("Fakülte")}</th>
-<th style="text-align:right">{t("Puan")}</th></tr>{lid_rows or bos}</table></div></div></div>""", unsafe_allow_html=True)
+<th style="text-align:right">{t("Puan")}</th></tr>{lid_rows or bos}</table></div></div></div></div>""", unsafe_allow_html=True)
 
 # ---------------- kutular ----------------
 bins = ""
@@ -1399,7 +1423,7 @@ for c in C.CLASSES:
     bins += (f'<div class="bin" style="background:{C.BIN_COLORS[c][1]};color:{tc}">{ikon(SINIF_IKON[c], 36, kalinlik=1.8)}'
              f'<h4>{sinif_adi(c)}</h4><div class="bn">{kutu_adi(c)}</div><p>{t(BIN_INFO[c][0])}</p>'
              f'<div class="tp">{ikon("lightbulb", 15)} <span>{t(BIN_INFO[c][1])}</span></div></div>')
-st.markdown(f"""<div class="sec" id="kutular"><div class="eyebrow">{t("Kutu rehberi")}</div>
+st.markdown(f"""<div class="sec band" id="kutular"><div class="eyebrow">{t("Kutu rehberi")}</div>
 <div class="ttl">{t("Hangi kutuya <b>ne atılır?</b>")}</div>
 <p class="lead">{t("Renkler, Sıfır Atık Yönetmeliği’ndeki (Resmî Gazete, 12.07.2019) biriktirme ekipmanı renkleridir.")}</p>
 <div class="bins">{bins}</div>
@@ -1436,7 +1460,7 @@ st.markdown(f"""<div class="sec" id="basari"><div class="eyebrow">{t("Model baş
             unsafe_allow_html=True)
 
 # ---------------- proje ----------------
-st.markdown(f"""<div class="sec" id="proje"><div class="eyebrow">{t("Proje")}</div>
+st.markdown(f"""<div class="sec band" id="proje"><div class="eyebrow">{t("Proje")}</div>
 <div class="ttl">{t("Derin öğrenme ile <b>kampüs atıklarının</b> sınıflandırılması")}</div>
 <div class="about"><div class="card"><h4>{ikon("info", 19)} {t("Nasıl geliştirildi?")}</h4><ul>
 <li>{t("<b>Veri:</b> Mersin Üniversitesi kampüsünde ve evde çekilen 549 özgün fotoğraf, TrashNet veri seti ve kampüs zeminleriyle üretilen sentetik görüntüler.")}</li>

@@ -180,7 +180,7 @@ EN = {
  "Bir süredir yoktun; ağacın seni bekliyor. Bugün bir atıkla yeniden başla!": "You've been away a while; your tree is waiting. Start again with one item today!",
  "{ad} seviyesine {n} puan kaldı": "{n} points to {ad}", "En yüksek seviyedesin!": "You're at the top level!",
  "Fakülte seçilmedi": "No faculty chosen", "Kış": "Winter", "İlkbahar": "Spring", "Yaz": "Summer", "Sonbahar": "Autumn",
- "doğrulanmış atık": "verified items", "bu hafta": "this week", "Tema": "Theme", "Açık temaya geç": "Switch to light theme", "Koyu temaya geç": "Switch to dark theme",
+ "doğrulanmış atık": "verified items", "bu hafta": "this week", "Tema": "Theme", "Sonuç burada görünecek": "Your result will appear here", "Soldan fotoğraf çek, yükle ya da örnek bir atık seç. Atık türü, kutunun rengi ve güven burada çıkar.": "Take or upload a photo on the left, or pick a sample item. The item type, bin colour and confidence appear here.", "Açık temaya geç": "Switch to light theme", "Koyu temaya geç": "Switch to dark theme",
  "🔒 {tema} teması {sev} seviyesinde açılır. Şimdilik önizleme.": "🔒 The {tema} theme unlocks at {sev}. This is a preview.",
  "Sahne mevsime göre değişir: kışın kar, ilkbaharda çiçekler, yazın güneş, sonbaharda dökülen yapraklar.":
      "The scene follows the seasons: snow in winter, blossoms in spring, sunshine in summer, falling leaves in autumn.",
